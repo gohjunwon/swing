@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>스윙 레이더 · 실적 발표 후 추세</title>
+<style>
+:root{--bg:#f5f6f2;--card:#fff;--ink:#1c1d1a;--mute:#73746c;--line:#e2e3dc;--ok:#1f7a4d;--bad:#b3261e;--warn:#8a6500;--acc:#1f5f5b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+@media (min-width:700px){body{zoom:1.25}}
+@media (min-width:1400px){body{zoom:1.4}}
+header,main,footer{max-width:760px;margin:auto}
+header{padding:18px 16px 4px}
+h1{font-size:20px;margin:0}
+h2{font-size:16px;margin:22px 4px 6px}
+.sub{color:var(--mute);font-size:13px}
+main{padding:0 12px 30px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin:10px 0}
+.note{font-size:12.5px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.tk{font-weight:700;font-size:17px}.tk a{color:inherit;text-decoration:none}
+.nm{color:var(--mute);font-size:13px}
+.big{font-weight:800;font-size:16px;white-space:nowrap}
+.pos{color:var(--ok)}.neg{color:var(--bad)}
+.badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.b{font-size:12px;border-radius:8px;padding:3px 7px;background:#efefe9}
+.b.ok{color:var(--ok);background:#e6f2eb}.b.warn{color:var(--warn);background:#fbf1cf}.b.st{color:#fff;background:var(--acc);font-weight:700}
+.plan{font-size:13.5px;margin-top:8px;padding:7px 10px;background:#eaf3f2;border-radius:9px;color:#163f3c}
+.px{font-size:13px;color:var(--mute);margin-top:4px}
+details summary{cursor:pointer;font-size:13px;color:var(--acc);margin-top:8px}
+details a{display:block;color:var(--acc);text-decoration:none;font-size:13px;margin-top:5px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+td,th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+.empty{text-align:center;color:var(--mute);padding:18px 8px;font-size:14px}
+.tabs{display:flex;gap:6px;margin:12px 0 0;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 13px}
+.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+footer{padding:0 16px 30px;font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>스윙 레이더 · 실적 발표 후 추세</h1>
+  <div class="sub">S&P 500 · 좋은 실적에 강하게 오른 종목이 몇 주간 더 오르는 흐름 · <span id="upd">불러오는 중…</span></div>
+</header>
+<main>
+  <div class="panel" id="rule"></div>
+  <div class="tabs" id="tabs">
+    <button data-t="new" class="on">새 신호</button>
+    <button data-t="hold">보유 기간 중</button>
+    <button data-t="done">종료된 신호</button>
+    <button data-t="up">곧 실적 발표</button>
+  </div>
+  <div id="view"></div>
+  <details class="panel" id="hist"><summary style="font-size:14px;font-weight:600;color:var(--ink)">이 규칙의 과거 성과 (연도별)</summary><div id="years"></div></details>
+</main>
+<footer>자료: 주가·실적 발표·EPS Yahoo Finance, 매출 SEC 공시, 뉴스 Google News(번역). 매일 미국장 마감 후 신호 갱신, 현재가는 30분마다(약 15분 지연). 과거 성과는 앞으로의 수익을 보장하지 않으며 투자 권유가 아닙니다.</footer>
+<script src="app.js?v=1"></script>
+</body>
+</html>
