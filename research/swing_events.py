@@ -105,13 +105,17 @@ def main():
                   "ma50": round(float(pc / ma50 - 1) * 100, 1),
                   "hi52": round(float(c0 / c.iloc[i0 - 252:i0 + 1].max() - 1) * 100, 1),
                   "pre20": round(float(pc / c.iloc[i0 - 21] - 1) * 100, 1),
-                  "mkt": bool(spx.iloc[i0] > spx200.iloc[i0]), "rev": ry}
+                  "mkt": bool(spx.iloc[i0] > spx200.iloc[i0]), "rev": ry,
+                  "vol60": round(float(c.iloc[i0 - 61:i0].pct_change().std() * (252 ** 0.5) * 100), 1),
+                  "mkt20": round(float(spx.iloc[i0] / spx.iloc[i0 - 20] - 1) * 100, 1),
+                  "mo6": round(float(pc / c.iloc[i0 - 126] - 1) * 100, 1), "q": d[5:7]}
             for hz in (5, 10, 20, 40):
                 j = i0 + hz
                 if j < len(dates) and not np.isnan(c.iloc[j]):
                     ev[f"f{hz}"] = round(float(c.iloc[j] / c0 - 1) * 100, 2)
                     ev[f"m{hz}"] = round(float(spx.iloc[j] / spx.iloc[i0] - 1) * 100, 2)
                     ev[f"dd{hz}"] = round(float(lo.iloc[i0 + 1:j + 1].min() / c0 - 1) * 100, 2)
+                    ev[f"mx{hz}"] = round(float(h.iloc[i0 + 1:j + 1].max() / c0 - 1) * 100, 2)
             rows.append(ev)
     with gzip.open(OUT, "wt", encoding="utf-8") as f:
         json.dump(rows, f, separators=(",", ":"))
