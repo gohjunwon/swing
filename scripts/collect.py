@@ -38,9 +38,10 @@ def passes(ev):
 
 
 def strength(ev):
-    """신호 강도 0~5: 반응일 +12% 이상, 거래량 5배 이상, EPS 서프라이즈 20% 이상, 매출 성장 40% 이상, 52주 신고가 근처"""
-    return int(ev["r0"] >= 12) + int((ev["vr"] or 0) >= 5) + int((ev["sur"] or 0) >= 20) + \
-        int((ev["rev"] or 0) >= 40) + int(ev["hi52"] > -3)
+    """급등 점수 0~6 (4주 안에 +15% 넘게 오른 종목들의 공통점):
+    변동성 큼(60일 연 35%↑), 반응일 +10%↑, 매출 성장 30%↑, EPS 서프라이즈 20%↑, 거래량 5배↑, 6개월 +50%↑"""
+    return int((ev.get("vol60") or 0) >= 35) + int(ev["r0"] >= 10) + int((ev["rev"] or 0) >= 30) + \
+        int((ev["sur"] or 0) >= 20) + int((ev["vr"] or 0) >= 5) + int((ev.get("mo6") or 0) >= 50)
 
 
 def earnings(sym):
@@ -102,6 +103,7 @@ def company_news(name, sym, since):
 
 def stats():
     """research/swing_events.json.gz 로 규칙의 과거 성과 요약"""
+    import numpy as np
     import pandas as pd
     path = os.path.join(os.path.dirname(__file__), "..", "research", "swing_events.json.gz")
     d = pd.DataFrame(json.load(gzip.open(path, "rt")))
@@ -110,18 +112,22 @@ def stats():
     m &= (d.ma50 > EXCL["ma50"]) & (d.pre20 > EXCL["pre20"]) & (d.hi52 > EXCL["hi52"])
     x = d[m].copy()
     x["yr"] = x.d.str[:4]
-    x["st"] = (x.r0 >= 12).astype(int) + (x.vr >= 5).astype(int) + (x.sur >= 20).astype(int) + \
-        (x.rev >= 40).astype(int) + (x.hi52 > -3).astype(int)
-    x["sb"] = x.st.clip(upper=4).replace({0: 1})  # 0~1 / 2 / 3 / 4~5
+    x = x.dropna(subset=["f20"])
+    x["st"] = (x.vol60 >= 35).astype(int) + (x.r0 >= 10).astype(int) + (x.rev >= 30).astype(int) + \
+        (x.sur >= 20).astype(int) + (x.vr >= 5).astype(int) + (x.mo6 >= 50).astype(int)
+    x["sb"] = x.st.clip(upper=3)  # 0 / 1 / 2 / 3이상
     def summ(g):
         return {"n": int(len(g)), "f10": round(float(g.f10.mean()), 2), "f20": round(float(g.f20.mean()), 2),
                 "w20": round(float((g.f20 > 0).mean()) * 100), "f40": round(float(g.f40.mean()), 2),
                 "w40": round(float((g.f40 > 0).mean()) * 100), "ex20": round(float((g.f20 - g.m20).mean()), 2),
-                "dd20": round(float(g.dd20.median()), 1), "stop": round(float((g.dd20 <= -15).mean()) * 100, 1)}
+                "dd20": round(float(g.dd20.median()), 1), "stop": round(float((g.dd20 <= -15).mean()) * 100, 1),
+                "big": round(float((g.mx20 >= 15).mean()) * 100) if "mx20" in g else None,
+                "r20s": round(float(np.where(g.dd20 <= -15, -15, g.f20).mean()), 2)}
     allev = {"n": int(len(d)), "f20": round(float(d.f20.mean()), 2), "w20": round(float((d.f20 > 0).mean()) * 100)}
     out = {"rule": RULE, "excl": EXCL, "hold": HOLD, "all": summ(x), "base": allev, "before": summ(before),
            "years": {y: summ(g) for y, g in x.groupby("yr")},
            "strength": {str(int(k)): summ(g) for k, g in x.groupby("sb")},
+           "atleast": {str(k): summ(x[x.st >= k]) for k in range(4)},
            "range": [d.d.min(), d.d.max()]}
     L.save("stats.json", out)
 
@@ -184,6 +190,8 @@ def main():
                   "hi52": round(float(c0 / c.iloc[i0 - 252:i0 + 1].max() - 1) * 100, 1),
                   "ma50": round(float(pc / c.iloc[i0 - 50:i0].mean() - 1) * 100, 1),
                   "pre20": round(float(pc / c.iloc[i0 - 21] - 1) * 100, 1),
+                  "vol60": round(float(c.iloc[i0 - 61:i0].pct_change().std() * (252 ** 0.5) * 100), 1),
+                  "mo6": round(float(pc / c.iloc[i0 - 126] - 1) * 100, 1),
                   "entry": round(float(c0), 2), "low0": round(float(lo.iloc[i0]), 2)}
             # 매출 성장은 반응이 큰 이벤트만 SEC에서 확인 (요청 수 줄이기)
             prev = old.get((s, ev["d0"]))
