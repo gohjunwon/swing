@@ -42,11 +42,16 @@ def strength(ev):
 
 def earnings(sym):
     import yfinance as yf
-    try:
-        ed = yf.Ticker(sym.replace(".", "-")).get_earnings_dates(limit=8)
-    except Exception as e:
-        print("earn fail", sym, e)
-        return sym, []
+    ed = None
+    for i in range(3):  # 가끔 실패하면 잠시 쉬고 다시
+        try:
+            ed = yf.Ticker(sym.replace(".", "-")).get_earnings_dates(limit=8)
+            break
+        except Exception as e:
+            if i == 2:
+                print("earn fail", sym, e)
+                return sym, []
+            time.sleep(3 * (i + 1))
     out = []
     if ed is None or ed.empty:
         return sym, out
