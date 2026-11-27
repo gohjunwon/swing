@@ -108,7 +108,11 @@ def main():
                   "mkt": bool(spx.iloc[i0] > spx200.iloc[i0]), "rev": ry,
                   "vol60": round(float(c.iloc[i0 - 61:i0].pct_change().std() * (252 ** 0.5) * 100), 1),
                   "mkt20": round(float(spx.iloc[i0] / spx.iloc[i0 - 20] - 1) * 100, 1),
-                  "mo6": round(float(pc / c.iloc[i0 - 126] - 1) * 100, 1), "q": d[5:7]}
+                  "mo6": round(float(pc / c.iloc[i0 - 126] - 1) * 100, 1), "q": d[5:7],
+                  # 실적 발표 전 보유 수익 (N거래일 전 종가 → 반응 전날 종가), 같은 기간 S&P 500
+                  **{f"pre{n}c": round(float(pc / c.iloc[i0 - 1 - n] - 1) * 100, 2) for n in (5, 10, 20)},
+                  **{f"mpre{n}": round(float(spx.iloc[i0 - 1] / spx.iloc[i0 - 1 - n] - 1) * 100, 2) for n in (5, 10, 20)},
+                  "m0": round(float(spx.iloc[i0] / spx.iloc[i0 - 1] - 1) * 100, 2), "hour": hour}
             for hz in (5, 10, 20, 40):
                 j = i0 + hz
                 if j < len(dates) and not np.isnan(c.iloc[j]):
