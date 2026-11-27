@@ -19,14 +19,14 @@ function renderRule() {
   const s = D.stats; if (!s) { $('rule').innerHTML = '<div class="note">규칙 성과 자료 준비 중</div>'; return }
   const a = s.all;
   $('rule').innerHTML = `<div style="font-weight:700">신호 규칙 (실적 발표 ${s.base.n.toLocaleString()}건, ${s.range[0].slice(0, 4)}~${s.range[1].slice(0, 4)}년 백테스트로 선정)</div>
-  <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 실적 발표 다음 반응일에 <b>+3% 이상 상승 마감</b> ② <b>EPS 예상치 상회</b> ③ 거래량 <b>평소의 2배 이상</b> ④ 그날 <b>고가 쪽에서 마감</b>(하루 범위의 위쪽 절반) ⑤ 발표 분기 <b>매출 1년 전보다 +10% 이상</b></div>
-  <div class="plan">📈 반응일 종가 무렵 매수 → <b>20거래일(약 4주) 보유 후 매도</b><br>과거 ${a.n.toLocaleString()}번 신호: 20일 평균 <b>${fmt(a.f20)}</b>, 수익 낸 비율 <b>${a.w20}%</b>, 같은 기간 S&P 500보다 평균 ${fmt(a.ex20)} · 40일 보유 시 평균 ${fmt(a.f40)}<br><span class="note">전체 실적 발표 종목 평균(20일 ${fmt(s.base.f20)}, ${s.base.w20}%)보다 나았고, 2016~2026년 매년 평균 수익이 플러스였습니다. 중간에 -4% 안팎 흔들리는 것이 보통이라 촘촘한 손절은 성과를 오히려 낮췄습니다(비상 손절 -15%만 표시).</span></div>`;
+  <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 실적 발표 다음 반응일에 <b>+3% 이상 상승 마감</b> ② <b>EPS 예상치 상회</b> ③ 거래량 <b>평소의 2배 이상</b> ④ 그날 <b>고가 쪽에서 마감</b>(하루 범위의 위쪽 절반) ⑤ 발표 분기 <b>매출 1년 전보다 +10% 이상</b><br>❌ 제외: 실적 발표 전 <b>하락 추세</b>였던 종목 (50일 평균보다 10% 넘게 아래 · 최근 20일 10% 넘게 하락 · 52주 고가보다 20% 넘게 아래) — 과거 -15% 손절 종목의 공통점</div>
+  <div class="plan">📈 반응일 종가 무렵 매수 → <b>20거래일(약 4주) 보유 후 매도</b><br>과거 ${a.n.toLocaleString()}번 신호: 20일 평균 <b>${fmt(a.f20)}</b>, 수익 낸 비율 <b>${a.w20}%</b>, -15% 손절 도달 <b>${a.stop}%</b>${s.before ? ` <span class="note">(제외 전 ${s.before.stop}%)</span>` : ''}, 같은 기간 S&P 500보다 평균 ${fmt(a.ex20)} · 40일 보유 시 평균 ${fmt(a.f40)}<br><span class="note">전체 실적 발표 종목 평균(20일 ${fmt(s.base.f20)}, ${s.base.w20}%)보다 나았고, 2016~2026년 매년 평균 수익이 플러스였습니다. 중간에 -4% 안팎 흔들리는 것이 보통이라 촘촘한 손절은 성과를 오히려 낮췄습니다(비상 손절 -15%만 표시).</span></div>`;
 }
 function renderYears() {
   const s = D.stats; if (!s) return;
   const st = s.strength, names = { 1: '0~1', 2: '2', 3: '3', 4: '4~5' };
-  $('years').innerHTML = `<table><tr><th>연도</th><th>신호</th><th>20일 평균</th><th>승률</th><th>S&P 대비</th><th>40일 평균</th></tr>` +
-    Object.entries(s.years).map(([y, v]) => `<tr><td>${y}</td><td>${v.n}</td><td class="${cls(v.f20)}">${fmt(v.f20)}</td><td>${v.w20}%</td><td class="${cls(v.ex20)}">${fmt(v.ex20)}</td><td class="${cls(v.f40)}">${fmt(v.f40)}</td></tr>`).join('') + `</table>
+  $('years').innerHTML = `<table><tr><th>연도</th><th>신호</th><th>20일 평균</th><th>승률</th><th>손절</th><th>40일 평균</th></tr>` +
+    Object.entries(s.years).map(([y, v]) => `<tr><td>${y}</td><td>${v.n}</td><td class="${cls(v.f20)}">${fmt(v.f20)}</td><td>${v.w20}%</td><td>${v.stop}%</td><td class="${cls(v.f40)}">${fmt(v.f40)}</td></tr>`).join('') + `</table>
     <div style="font-weight:600;margin-top:12px;font-size:14px">신호 강도별</div>
     <p class="note" style="margin:3px 0">강도 = 반응일 +12% 이상 · 거래량 5배 이상 · EPS 서프라이즈 20% 이상 · 매출 성장 40% 이상 · 52주 신고가 근처 중 맞춘 개수</p>
     <table><tr><th>강도</th><th>신호</th><th>20일 평균</th><th>승률</th><th>40일 평균</th></tr>` +

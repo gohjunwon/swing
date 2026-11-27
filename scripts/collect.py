@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 import lib as L  # noqa: E402
 
 RULE = {"r0": 3, "sur": 0, "vr": 2, "clv": 0.5, "rev": 10}
+# 손절(-15%) 종목의 공통점 = 실적 발표 전 하락 추세 → 제외
+EXCL = {"ma50": -10, "pre20": -10, "hi52": -20}
 HOLD = 20
 
 
@@ -31,7 +33,8 @@ def passes(ev):
     return (ev["r0"] >= RULE["r0"] and ev["sur"] is not None and ev["sur"] > RULE["sur"]
             and ev["vr"] is not None and ev["vr"] >= RULE["vr"]
             and ev["clv"] is not None and ev["clv"] >= RULE["clv"]
-            and ev["rev"] is not None and ev["rev"] >= RULE["rev"])
+            and ev["rev"] is not None and ev["rev"] >= RULE["rev"]
+            and ev["ma50"] > EXCL["ma50"] and ev["pre20"] > EXCL["pre20"] and ev["hi52"] > EXCL["hi52"])
 
 
 def strength(ev):
@@ -103,6 +106,8 @@ def stats():
     path = os.path.join(os.path.dirname(__file__), "..", "research", "swing_events.json.gz")
     d = pd.DataFrame(json.load(gzip.open(path, "rt")))
     m = (d.r0 >= RULE["r0"]) & (d.sur > RULE["sur"]) & (d.vr >= RULE["vr"]) & (d.clv >= RULE["clv"]) & (d.rev >= RULE["rev"])
+    before = d[m]
+    m &= (d.ma50 > EXCL["ma50"]) & (d.pre20 > EXCL["pre20"]) & (d.hi52 > EXCL["hi52"])
     x = d[m].copy()
     x["yr"] = x.d.str[:4]
     x["st"] = (x.r0 >= 12).astype(int) + (x.vr >= 5).astype(int) + (x.sur >= 20).astype(int) + \
@@ -112,9 +117,9 @@ def stats():
         return {"n": int(len(g)), "f10": round(float(g.f10.mean()), 2), "f20": round(float(g.f20.mean()), 2),
                 "w20": round(float((g.f20 > 0).mean()) * 100), "f40": round(float(g.f40.mean()), 2),
                 "w40": round(float((g.f40 > 0).mean()) * 100), "ex20": round(float((g.f20 - g.m20).mean()), 2),
-                "dd20": round(float(g.dd20.median()), 1)}
+                "dd20": round(float(g.dd20.median()), 1), "stop": round(float((g.dd20 <= -15).mean()) * 100, 1)}
     allev = {"n": int(len(d)), "f20": round(float(d.f20.mean()), 2), "w20": round(float((d.f20 > 0).mean()) * 100)}
-    out = {"rule": RULE, "hold": HOLD, "all": summ(x), "base": allev,
+    out = {"rule": RULE, "excl": EXCL, "hold": HOLD, "all": summ(x), "base": allev, "before": summ(before),
            "years": {y: summ(g) for y, g in x.groupby("yr")},
            "strength": {str(int(k)): summ(g) for k, g in x.groupby("sb")},
            "range": [d.d.min(), d.d.max()]}
@@ -177,6 +182,8 @@ def main():
                   "clv": round(float((c0 - lo.iloc[i0]) / rng), 2) if rng > 0 else None,
                   "vr": round(float(v.iloc[i0] / vol20), 2) if vol20 > 0 else None,
                   "hi52": round(float(c0 / c.iloc[i0 - 252:i0 + 1].max() - 1) * 100, 1),
+                  "ma50": round(float(pc / c.iloc[i0 - 50:i0].mean() - 1) * 100, 1),
+                  "pre20": round(float(pc / c.iloc[i0 - 21] - 1) * 100, 1),
                   "entry": round(float(c0), 2), "low0": round(float(lo.iloc[i0]), 2)}
             # 매출 성장은 반응이 큰 이벤트만 SEC에서 확인 (요청 수 줄이기)
             prev = old.get((s, ev["d0"]))
