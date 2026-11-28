@@ -88,7 +88,8 @@ def main():
     print("exits", len(exits))
 
     def f(x):
-        return x.values[rows] if hasattr(x, "values") else x
+        a = x.values if hasattr(x, "values") else np.asarray(x)
+        return a[rows]
 
     mkb = lambda s: np.repeat(s.values[:, None], C.shape[1], axis=1)
     opts = {
