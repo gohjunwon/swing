@@ -1,0 +1,26 @@
+name: research-risk
+on:
+  push:
+    branches: [main]
+    paths: [research/swing_risk.py]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install yfinance pandas lxml
+      - run: python research/swing_risk.py
+      - name: commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add research/swing_risk_data.json.gz
+          git commit -m "손절 연구 자료" || echo "no changes"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 10; done
