@@ -159,9 +159,13 @@ def rebound_scan(final):
 
 
 def stats():
-    """규칙의 과거 성과 — 생존편향 보정·학습/검증 분리 (scripts/backtest.py)"""
+    """규칙의 과거 성과 — 생존편향 보정·학습/검증 분리 (scripts/backtest.py).
+    검증 기간에서 새 규칙이 전 규칙보다 나빠 'old'가 채택되면 실제 신호도 전 규칙(제외 3가지·손절 -15%)으로 바꿈"""
+    global EXCL, HOLD, STOP
     import backtest
     out = backtest.run()
+    r = backtest.OLD if out.get("adopted") == "old" else backtest.NEW
+    EXCL, HOLD, STOP = dict(r["excl"]), r["hold"], r["stop"]
     out.update({"rule": RULE, "excl": EXCL, "hold": HOLD, "stop": STOP})
     L.save("stats.json", out)
 
@@ -195,6 +199,11 @@ def main():
     spx = Cl["^GSPC"]
     dates = Cl.index
     today = date.today()
+
+    try:  # 채택된 규칙(새/전)을 먼저 정해 신호에 적용
+        stats()
+    except Exception as e:
+        print("stats fail", e)
 
     with ThreadPoolExecutor(6) as ex:
         earn = dict(ex.map(earnings, syms))
@@ -272,11 +281,8 @@ def main():
     upcoming.sort(key=lambda x: x["d"])
     L.save("signals.json", {"sig": sig, "asof": dates[-1].strftime("%Y-%m-%d")})
     L.save("upcoming.json", upcoming)
-    try:
-        stats()
-    except Exception as e:
-        print("stats fail", e)
-    L.save("updated.json", {"t": datetime.now(timezone.utc).isoformat(timespec="minutes")})
+    if L.CHANGED:  # 바뀐 게 없으면 시각도 그대로 → 커밋 없음
+        L.save("updated.json", {"t": datetime.now(timezone.utc).isoformat(timespec="minutes")})
     print("signals", len(sig), "upcoming", len(upcoming))
 
 

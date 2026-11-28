@@ -84,7 +84,7 @@ function card(e) {
   </div>
   <div class="plan">매수 기준가 <b>$${e.entry.toFixed(2)}</b> (반응일 종가) · 현재 <b>$${pr.p.toFixed(2)}</b> <small>(${esc(pr.t)})</small><br>
   매도 예정 <b>${e.exit20.slice(5).replace('-', '/')}</b> (20거래일${left ? `, ${left}거래일 남음` : ' 경과'}) · 더 길게 보면 ${e.exit40.slice(5).replace('-', '/')} (40거래일)<br>
-  비상 손절 <b>$${stop.toFixed(2)}</b> (-${SL}%)${pk ? `<br>예상 고점 시기 <b>${addBD(e.d0, pk.q50[0])}~${addBD(e.d0, pk.q50[1])}</b> 무렵 (넓게 ${addBD(e.d0, pk.q25[0])}~${addBD(e.d0, pk.q75[1])}) <small>(과거 비슷한 신호 ${pk.n}건 기준 ${peakTxt(pk)} · 추정)</small>` : ''} · 같은 기간 S&P 500 ${fmt(e.spx)}${e.ret20 != null ? ` · <b>20일 결과 ${fmt(e.ret20)}</b>` : ''}</div>
+  비상 손절 <b>$${stop.toFixed(2)}</b> (-${SL}%)${pk ? `<br>예상 고점 시기 <b>${addBD(e.d0, pk.q50[0])}~${addBD(e.d0, pk.q50[1])}</b> 무렵${e.held >= pk.q50[1] ? ' <b style="color:var(--warn)">(이미 지남)</b>' : e.held >= pk.q50[0] ? ' <b style="color:var(--warn)">(지금 그 구간)</b>' : ''} (넓게 ${addBD(e.d0, pk.q25[0])}~${addBD(e.d0, pk.q75[1])}) <small>(과거 비슷한 신호 ${pk.n}건 기준 ${peakTxt(pk)} · 추정)</small>` : ''} · 같은 기간 S&P 500 ${fmt(e.spx)}${e.ret20 != null ? ` · <b>20일 결과 ${fmt(e.ret20)}</b>` : ''}</div>
   ${e.held <= 2 ? '' : e.held < 20 ? `<div class="note" style="margin-top:6px">이미 ${e.held}거래일 지났습니다. 과거 성과는 반응일 종가 매수 기준이라, 지금 사면 남은 기간 기대 수익이 더 작습니다.</div>` : ''}
   <details><summary>관련 뉴스 (한국어 번역)</summary>${news || '<div class="note">저장된 뉴스 없음</div>'}
   <a href="https://news.google.com/search?q=${encodeURIComponent(e.n + ' earnings')}&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">구글 뉴스에서 더 보기 →</a></details></div>`;

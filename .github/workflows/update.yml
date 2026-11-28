@@ -2,7 +2,7 @@ name: update
 on:
   schedule:
     - cron: "41 21 * * 1-5"          # 미국장 마감 후(한국 아침 6:41): 신호 전체 갱신
-    # 미국장 시작 1시간 전(8:30 ET) 보장 갱신 — 여름(EDT)·겨울(EST) 두 줄, 뉴욕 8:00~8:45일 때만 실제로 돎
+    # 미국장 시작 1시간 전(8:30 ET) 보장 갱신 — 여름(EDT)·겨울(EST) 두 줄, 그 계절에 맞는 줄만 실제로 돎(9:30 ET 전까지)
     - cron: "20 12 * * 1-5"
     - cron: "20 13 * * 1-5"
     # 30분마다 현재가 갱신은 Cloudflare 알람이 보냅니다(mode=live).
@@ -29,9 +29,14 @@ jobs:
           if [ -z "$MODE" ]; then MODE=full; fi
           if [ "$SCHED" = "20 12 * * 1-5" ] || [ "$SCHED" = "20 13 * * 1-5" ] || [ "$MODE" = "preopen" ]; then
             HM=$(TZ=America/New_York date +%H%M)
-            # 예약이 밀려도 8:00~8:45 ET 안이면 갱신, 밖이면(서머타임 반대쪽 줄) 바로 종료
-            if [ "$HM" -ge 0800 ] && [ "$HM" -le 0845 ]; then MODE=full; else MODE=skip; fi
-            echo "뉴욕 $HM → $MODE"
+            OFF=$(TZ=America/New_York date +%z)   # 여름 -0400, 겨울 -0500
+            # 서머타임에 맞는 줄만 실행(여름 12:20 UTC, 겨울 13:20 UTC = 둘 다 8:20 ET).
+            # GitHub 예약은 자주 20~40분 밀리므로 개장(9:30 ET) 전이면 늦어도 갱신
+            OK=1
+            if [ "$SCHED" = "20 12 * * 1-5" ] && [ "$OFF" != "-0400" ]; then OK=0; fi
+            if [ "$SCHED" = "20 13 * * 1-5" ] && [ "$OFF" != "-0500" ]; then OK=0; fi
+            if [ "$OK" = 1 ] && [ "$HM" -ge 0800 ] && [ "$HM" -lt 0930 ]; then MODE=full; else MODE=skip; fi
+            echo "뉴욕 $HM ($OFF) → $MODE"
           fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
       - if: steps.m.outputs.mode != 'skip'
