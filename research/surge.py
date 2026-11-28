@@ -66,7 +66,11 @@ def main():
     def roll(a, n, fn):
         return getattr(pd.DataFrame(a).rolling(n), fn)().values.astype("float32")
 
-    sh = lambda a, k: np.vstack([np.full((k, a.shape[1]), np.nan, "float32"), a[:-k]]) if k > 0 else a
+    def sh(a, k):
+        if k <= 0:
+            return a
+        pad = np.zeros((k, a.shape[1]), bool) if a.dtype == bool else np.full((k, a.shape[1]), np.nan, "float32")
+        return np.vstack([pad, a[:-k]])
     ma = {n: roll_mean(C, n) for n in (60, 120, 200)}
     pc = sh(C, 1)
     body = np.abs(C - O)
