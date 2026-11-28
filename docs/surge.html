@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>장기선 바닥 검색기 · 미국 전체</title>
+<style>
+:root{--bg:#f6f4f1;--card:#fff;--ink:#1d1b19;--mute:#76716a;--line:#e5e0d8;--ok:#1f7a4d;--bad:#b3261e;--warn:#8a6500;--acc:#3b4a8a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+@media (min-width:700px){body{zoom:1.25}}
+@media (min-width:1400px){body{zoom:1.4}}
+header,main,footer{max-width:760px;margin:auto}
+header{padding:18px 16px 4px}
+h1{font-size:20px;margin:0}
+h2{font-size:16px;margin:22px 4px 6px}
+.sub{color:var(--mute);font-size:13px}
+main{padding:0 12px 30px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin:10px 0}
+.note{font-size:12.5px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.card.today{border:2px solid var(--acc)}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.tk{font-weight:700;font-size:17px}.tk a{color:inherit;text-decoration:none}
+.nm{color:var(--mute);font-size:13px}
+.big{font-weight:800;font-size:16px;white-space:nowrap}
+.pos{color:var(--ok)}.neg{color:var(--bad)}
+.badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.b{font-size:12px;border-radius:8px;padding:3px 7px;background:#efece6}
+.b.ok{color:#2b3a7a;background:#e6e9f8}
+.plan{font-size:13.5px;margin-top:8px;padding:7px 10px;background:#eceffb;border-radius:9px;color:#1e2a5a}
+.px{font-size:13px;color:var(--mute);margin-top:4px}
+details summary{cursor:pointer;font-size:13px;color:var(--acc);margin-top:8px}
+details a{display:block;color:var(--acc);text-decoration:none;font-size:13px;margin-top:5px}
+.empty{text-align:center;color:var(--mute);padding:18px 8px;font-size:14px}
+.sum{display:flex;gap:8px;flex-wrap:wrap}
+.sum div{flex:1 1 120px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px}
+.sum b{display:block;font-size:18px}
+.prov{color:var(--warn);font-weight:700}
+footer{padding:0 16px 30px;font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>장기선 바닥 검색기 · 미국 전체</h1>
+  <div class="sub">나스닥·NYSE 보통주 전체 · 장기 이동평균선과 캔들 배치만 사용 · <span id="upd">불러오는 중…</span></div>
+</header>
+<main>
+  <div class="panel">
+    <div style="font-weight:700">신호 규칙</div>
+    <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 주가가 <b>200일선보다 30% 이상 아래</b> ② 60·120·200일선이 <b>6% 안으로 모임</b>(장기선 밀집) ③ <b>200일선이 아직 하락 중</b><br><span class="note">주가 $5 이상, 하루 거래대금 $500만 이상인 종목만</span></div>
+    <div class="plan">다음날 <b>시가 매수</b> → <b>+30% 닿으면 익절</b>, 아니면 <b>20거래일 뒤 종가 매도</b><br>
+    2022~2026년 검증: 평균 <b>+2.4%</b>, 수익 낸 비율 <b>56%</b> (미국 전체 아무 종목이나 20일 보유: +0.8%)</div>
+    <p class="note" style="margin:8px 0 0;color:var(--bad)"><b>⚠ 위험이 큰 검색기입니다.</b> 10번 중 1번은 <b>-19% 넘게</b> 손실이 났고, 2021·2023년에는 평균이 마이너스였습니다. 이 규칙은 300개 후보 중 검증 기간 결과까지 보고 고른 것이라 우연일 가능성도 있습니다. 장기 이동평균선·캔들만으로는 2016~2021년에 좋았던 규칙 대부분이 2022~2026년에 손실이었습니다. 소액·분산으로만 참고하세요.</p>
+  </div>
+  <div class="sum" id="sum"></div>
+  <h2 id="h-today">오늘 신호 (내일 시가 매수 후보)</h2><div id="today"></div>
+  <h2>보유 중</h2><div id="open"></div>
+  <h2 id="h-done">최근 종료</h2><div id="done"></div>
+</main>
+<footer>자료: Yahoo Finance 일봉. 미국장 마감 후 매일 갱신. 매도일은 주말만 빼고 계산하므로 휴장일이 끼면 그만큼 뒤로 미뤄집니다. 과거 성과는 앞으로의 수익을 보장하지 않으며 투자 권유가 아닙니다. 상장폐지된 종목은 검증에서 빠져 있어 실제 결과는 더 나쁠 수 있습니다.<br><a href="./" style="color:var(--acc)">← 스윙 레이더</a> · <a href="rebound.html" style="color:var(--acc)">급락 반등 레이더</a></footer>
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const BASE = location.protocol === 'file:' ? 'https://gohjunwon.github.io/swing/' : '';
+const get = f => fetch(BASE + 'data/' + f + '?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+const fmt = v => v == null ? '-' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+const md = d => d ? d.slice(5).replace('-', '/') : '-';
+async function load() {
+  const R = await get('surge.json');
+  if (!R) { $('upd').textContent = '데이터 준비 중 (첫 검색이 끝나면 표시됩니다)'; return }
+  $('upd').textContent = '갱신 ' + new Date(R.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ` · ${R.universe.toLocaleString()}종목 검색`;
+  const card = (h, today) => {
+    const r = h.result ?? h.ret;
+    return `<div class="card${today ? ' today' : ''}"><div class="top"><div><span class="tk"><a href="https://finance.yahoo.com/quote/${h.s.replace('.', '-')}" target="_blank">${h.s}</a></span><span class="nm"> ${esc(h.n)}</span></div><div class="big ${cls(r)}">${r == null ? '' : fmt(r)}</div></div>
+    <div class="px">${esc(h.x)} · 신호일 ${md(h.d)} · 신호일 종가 $${h.close.toFixed(2)}</div>
+    <div class="badges"><span class="b ok">200일선 대비 ${fmt(h.d200)}</span><span class="b ok">장기선 간격 ${h.spread}%</span><span class="b ok">200일선 하락 중</span><span class="b">하루 거래대금 $${h.dv}M</span></div>
+    <div class="plan">${h.entry ? `매수 <b>$${h.entry.toFixed(2)}</b> (${md(h.entry_d)} 시가) · 익절가 <b>$${h.tp.toFixed(2)}</b> (+30%)` : `내일 <b>시가 매수</b> · 익절가 = 매수가 × 1.3`}<br>
+    ${h.result != null ? `<b>결과 ${fmt(h.result)}</b> (${h.why}, ${md(h.exit_d)})` : `매도 예정 <b>${md(h.exit_plan)} 종가</b>까지 (+30% 닿으면 그 전에 익절)${h.now ? ` · 현재 $${h.now.toFixed(2)}` : ''}`}</div>
+    <details><summary>회사 뉴스 확인하기</summary><a href="https://news.google.com/search?q=${encodeURIComponent(h.n + ' stock')}&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">구글 뉴스 →</a></details></div>`;
+  };
+  const hist = R.hist || [];
+  const today = hist.filter(h => h.d === R.asof), open = hist.filter(h => h.d !== R.asof && h.result == null), done = hist.filter(h => h.result != null);
+  const dr = done.map(h => h.result); const avg = dr.length ? dr.reduce((a, x) => a + x, 0) / dr.length : null;
+  $('sum').innerHTML = `<div>오늘 신호<b>${today.length}개</b></div><div>보유 중<b>${open.length}개</b></div><div>최근 종료 평균<b class="${cls(avg)}">${fmt(avg)}</b><span class="note">${dr.length}개 중 수익 ${dr.length ? Math.round(dr.filter(x => x > 0).length / dr.length * 100) : 0}%</span></div>`;
+  $('h-today').textContent = `오늘 신호 (${md(R.asof)}) — 다음 거래일 시가 매수 후보`;
+  $('today').innerHTML = today.length ? today.map(h => card(h, true)).join('') : '<div class="empty">오늘은 조건을 맞춘 종목이 없습니다.</div>';
+  $('open').innerHTML = open.length ? open.map(h => card(h)).join('') : '<div class="empty">없음</div>';
+  $('done').innerHTML = done.length ? done.slice(0, 40).map(h => card(h)).join('') : '<div class="empty">아직 없음</div>';
+}
+load();
+</script>
+</body>
+</html>
