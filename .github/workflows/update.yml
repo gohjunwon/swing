@@ -2,8 +2,12 @@ name: update
 on:
   schedule:
     - cron: "41 21 * * 1-5"          # 미국장 마감 후(한국 아침 6:41): 신호 전체 갱신
-    - cron: "*/30 * * * *"           # 24시간 30분마다: 현재가
+    # 30분마다 현재가 갱신은 Cloudflare 알람이 보냅니다(mode=live).
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = 전체, live = 현재가만(30분 알람용)"
+        default: full
 permissions:
   contents: write
 concurrency:
@@ -21,7 +25,7 @@ jobs:
       - run: pip install yfinance pandas lxml
       - name: collect
         run: |
-          if [ "${{ github.event.schedule }}" = "*/30 * * * *" ]; then
+          if [ "${{ github.event.inputs.mode }}" = "live" ]; then
             python scripts/collect.py live
           else
             python scripts/collect.py full
