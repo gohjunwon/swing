@@ -179,7 +179,25 @@ def main():
                     "train_prob": round(htr / ntr * 100, 1) if ntr else None, "train_n": ntr,
                     "test_prob": round((h - htr) / (n - ntr) * 100, 1) if n - ntr else None, "test_n": n - ntr,
                     "by_year": {str(k): v for k, v in yrs.items()}})
-    out = {"samples": int(rows.sum()), "weeks": int(nweeks), "base": round(float(y.mean()) * 100, 2),
+    # 특정 폭락 시기에만 몰리지 않고 꾸준히 나오는 조합 (150주 이상에서 발생)
+    spread_top = []
+    for p, idx, n, h, ntr, htr in res:
+        if len(spread_top) >= 60:
+            break
+        m = np.ones(len(y), bool)
+        for j in idx:
+            m &= B[j]
+        wk = len(np.unique(weeks[m]))
+        if wk < 150:
+            continue
+        yrs = pd.Series(y[m]).groupby(years[m]).mean().round(3).to_dict()
+        spread_top.append({"conds": [names[j] for j in idx], "n": n, "per_week": round(n / nweeks, 2),
+                           "weeks_with_signal": int(wk), "prob": round(p * 100, 1),
+                           "touch": round(float(yt[m].mean()) * 100, 1),
+                           "train_prob": round(htr / ntr * 100, 1) if ntr else None,
+                           "test_prob": round((h - htr) / (n - ntr) * 100, 1) if n - ntr else None,
+                           "by_year": {str(k): v for k, v in yrs.items()}})
+    out = {"spread_top": spread_top, "samples": int(rows.sum()), "weeks": int(nweeks), "base": round(float(y.mean()) * 100, 2),
            "base_touch": round(float(yt.mean()) * 100, 2), "risers": int(y.sum()),
            "single": sorted(single, key=lambda x: -(x["prob"] or 0)), "top": top,
            "range": [str(C.index[0].date()), str(C.index[-1].date())]}
