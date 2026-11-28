@@ -8,6 +8,12 @@ const cls = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
 const D = {}; let TAB = 'new';
 const bucket = st => String(Math.min(3, st));
 let ALL = false;  // false = 급등 점수 K점 이상만 (기본)
+let HIDEW = false;  // true = 경고 붙은 신호 숨기기
+// 손절 줄이기 검증에서 채택된 경고 (risk.json warn) — 진입가가 반응일 종가보다 문턱% 넘게 높으면 '추격 매수'
+const CHASE_T = () => (D.risk && D.risk.warn && D.risk.warn.chase) ?? null;
+function chaseOf(e) { if (e.wait) { const q = D.live[e.s]; const p = q ? q[0] : e.px; return p && e.entry ? (p / e.entry - 1) * 100 : null } return e.chase ?? null }
+function warnsOf(e) { const t = CHASE_T(), c = chaseOf(e); return t != null && c != null && c > t ? [{ k: 'chase', txt: `⚠ 추격 매수: ${e.wait ? '지금 가격이' : '진입가가'} 반응일 종가보다 ${fmt(c)} 높음` }] : [] }
+function warnBadges(e) { const w = warnsOf(e); if (!w.length) return ''; const f = D.risk && D.risk.filters.find(x => x.fam === 'chase'); const fl = f && f.all_test_flag; return `<div class="badges">${w.map(x => `<span class="b warn" title="과거 검증: 이런 신호는 손절이 더 잦았습니다">${esc(x.txt)}</span>`).join('')}${fl && fl.n ? `<span class="b">과거 이런 신호(검증 ${fl.n}건): 손절 ${fl.stop}%, 평균 ${fmt(fl.avg)}</span>` : ''}</div>` }
 const K = () => (D.stats && D.stats.pick && D.stats.pick.k) || 3;
 const minScore = () => ALL ? 0 : K();
 // 급등 점수 특징 (학습 기간만으로 정한 문턱, stats.json score.feat)
@@ -17,11 +23,12 @@ const FVAL = { vol60: e => `변동성 연 ${e.vol60 ?? '-'}%`, r0: e => `반응�
 const NUM = '①②③④⑤⑥';
 
 async function init() {
-  const [sig, up, live, stats, upd, reb] = await Promise.all(['signals.json', 'upcoming.json', 'live.json', 'stats.json', 'updated.json', 'rebound.json'].map(get));
-  Object.assign(D, { sig: sig ? sig.sig : [], asof: sig && sig.asof, up: up || [], live: live ? live.q : {}, stats, updT: upd && upd.t, reb });
+  const [sig, up, live, stats, upd, reb, risk] = await Promise.all(['signals.json', 'upcoming.json', 'live.json', 'stats.json', 'updated.json', 'rebound.json', 'risk.json'].map(get));
+  Object.assign(D, { sig: sig ? sig.sig : [], asof: sig && sig.asof, up: up || [], live: live ? live.q : {}, stats, updT: upd && upd.t, reb, risk });
   $('upd').textContent = upd ? '갱신 ' + new Date(upd.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '데이터 준비 중';
-  renderRule(); renderYears(); render();
+  renderRule(); renderYears(); renderRisk(); render();
   if ($('allSc')) $('allSc').onchange = () => { ALL = $('allSc').checked; render() };
+  if ($('hideW')) $('hideW').onchange = () => { HIDEW = $('hideW').checked; render() };
 }
 
 const RULE_OF = s => s.used || (s.adopted === 'old' ? s.old : s.new);
@@ -39,6 +46,7 @@ function renderRule() {
   <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 실적 발표 다음 반응일에 <b>+3% 이상 상승 마감</b> ② <b>EPS 예상치 상회</b> ③ 거래량 <b>평소의 2배 이상</b> ④ 그날 <b>고가 쪽에서 마감</b>(하루 범위의 위쪽 절반) ⑤ 발표 분기 <b>매출 1년 전보다 +10% 이상</b>${ex.length ? '<br>❌ 제외: 실적 발표 전 하락 추세(50일 평균 -10%·20일 -10%·52주 고가 -20%)' : ''}<br>
   ➕ 그중 <b>급등 점수 ${k}점 이상</b>만 보여 줍니다 (${F.length}가지 중 맞춘 개수: ${F.map((z, i) => `${NUM[i]} ${(FLABEL[z.f] || (t => z.f + ' ' + t))(z.t)}`).join(' ')})</div>
   <label class="note" style="display:block;margin-top:8px"><input type="checkbox" id="allSc"${ALL ? ' checked' : ''}> 전체 보기 (${k}점 미만 신호도 표시 · 지금 ${nPick}개 / 전체 ${nAll}개)</label>
+  ${CHASE_T() != null ? `<label class="note" style="display:block;margin-top:4px"><input type="checkbox" id="hideW"${HIDEW ? ' checked' : ''}> ⚠ 경고 붙은 신호 숨기기 (추격 매수: 진입가가 반응일 종가보다 +${CHASE_T()}% 넘게 높음 — 과거에 손절이 더 잦았음)</label>` : ''}
   <div class="plan">📈 반응일(매출 공시가 더 늦으면 공시 다음 거래일) 종가 매수 → <b>${R.hold}거래일(약 4주, 휴장일 제외) 보유 후 매도</b>${R.stop ? ` · 비상 손절 <b>-${R.stop}%</b>(깬 다음 날 시가에 매도)` : ' · 손절 없음'}<br>
   <b>급등 점수 ${k}점 이상 · 검증 기간(${s.split.slice(0, 4)}년~, 점수·규칙 고를 때 안 본 기간)</b>: ${pt.n}건, 평균 <b>${fmt(pt.avg)}</b>, 중앙값 ${fmt(pt.med)}, 승률 <b>${pt.win}%</b>, 같은 기간 S&P 500보다 <b>${fmt(pt.ex, 2)}</b><br>
   학습 기간(~${+s.split.slice(0, 4) - 1}년): ${pr.n}건, 평균 ${fmt(pr.avg)}, 승률 ${pr.win}%, S&P 대비 ${fmt(pr.ex, 2)}<br>
@@ -54,6 +62,24 @@ function renderRule() {
   <table>${HEAD}${row('전 규칙 · 학습', o.train)}${row('새 규칙 · 학습', n.train)}${row('전 규칙 · 검증', o.test)}${row('새 규칙 · 검증', n.test)}${row('아무 실적 종목 · 검증', s.base.test)}</table>${s.cmp_naive && s.realistic ? `<div class="note" style="margin-top:8px"><b>현실 보정 전 계산</b>(반응일 종가 진입·손절가 그대로 체결) — 실제보다 좋게 나왔던 값</div><table>${HEAD}${row('전 규칙 · 검증', s.cmp_naive.old.test)}${row('새 규칙 · 검증', s.cmp_naive.new.test)}</table><p class="note" style="margin:4px 2px 0">현실 보정: ① 매출은 SEC 분기 보고서가 나온 다음 거래일부터 알 수 있다고 보고 그날 종가 진입${s.lag ? `(반응일 당일 진입 가능 ${s.lag.same_day}%, 늦어지는 경우 중앙값 ${s.lag.med}거래일)` : ''} ② 손절은 손절선을 깬 다음 날 시가(갭 하락 반영) ③ 보유일은 NYSE 거래일 기준.</p>` : ''}
   <p class="note" style="margin:6px 2px 0">전 규칙: 하락 추세 제외 3가지 + 손절 -15%. 새 규칙: ${Object.keys(n && s.new.excl || {}).length ? '제외 3가지' : '제외 없음'} + ${s.new.stop ? '손절 -' + s.new.stop + '%' : '손절 없음'} (학습 기간 후보 6개 중 S&P 대비 성과로 고름, 검증에서 나쁘면 전 규칙 유지 → 이번엔 ${s.adopted === 'new' ? '새 규칙 채택' : '전 규칙 유지'}). 최대 낙폭은 보유 중 가장 깊이 빠진 정도(손절 전 장중 저가 기준).<br>
   <b>생존편향 보정</b>: 실적 발표 날짜에 실제로 S&P 500에 있던 종목만 셌습니다(${s.dropped_not_member.toLocaleString()}건 제외). 다만 그동안 지수에서 빠진 종목 ${s.gone_tickers}개의 과거 사건은 자료가 없어 빠져 있어, 실제 성과는 이보다 조금 나쁠 수 있습니다. 보정 전 검증 성과는 평균 ${fmt(c.nopit_test.avg)}·S&P 대비 ${fmt(c.nopit_test.ex, 2)}로 부풀려져 있었습니다.</p></details>`;
+}
+function renderRisk() {
+  const R = D.risk, el = $('riskv'); if (!R || !el) { if ($('risk')) $('risk').style.display = 'none'; return }
+  const B = R.baseline, k = K();
+  const c = (v, b, lowGood) => v == null ? '-' : `<span class="${(lowGood ? v < b : v > b) ? 'pos' : (lowGood ? v > b : v < b) ? 'neg' : ''}">${v}</span>`;
+  const cells = (x, b) => x && x.n ? `<td>${x.n}</td><td>${c(x.stop, b.stop, true)}%</td><td>${c(x.avg, b.avg)}%</td><td>${c(x.ex, b.ex)}%p</td>` : '<td colspan="4">-</td>';
+  const head = `<tr><th rowspan="2">방법</th><th colspan="4">급등 점수 ${k}점↑ · 검증</th><th colspan="4">전체 신호 · 검증</th><th rowspan="2">채택</th></tr><tr><th>건수</th><th>손절</th><th>평균</th><th>S&P 대비</th><th>건수</th><th>손절</th><th>평균</th><th>S&P 대비</th></tr>`;
+  const base = `<tr style="background:#f3f7f6"><td><b>지금 규칙(기준)</b></td>${cells(B.pick_test, B.pick_test)}${cells(B.all_test, B.all_test)}<td></td></tr>`;
+  const FAM = { market: '① 시장 하락 추세', chase: '② 추격 매수', macro: '③ 거시 일정', mega: '④ 같은 업종 초대형주 실적', vol: '⑥ 변동성 큼' };
+  const frows = R.filters.map(f => `<tr><td>${FAM[f.fam]}: '${esc(f.label)}' 신호 빼기<br><small class="note">검증 신호의 ${f.share_test}%에 해당${f.train_ok ? '' : ' · 학습 기간에서도 조건 못 맞춤'}</small></td>${cells(f.pick_test, B.pick_test)}${cells(f.all_test, B.all_test)}<td>${f.adopt ? '<b class="pos">채택(경고)</b>' : '✗'}</td></tr>`).join('');
+  const erows = R.exits.filter(e => !e.label.includes('지금')).map(e => `<tr><td>⑦ ${esc(e.label)}</td>${cells(e.pick_test, B.pick_test)}${cells(e.all_test, B.all_test)}<td>${e.adopt ? '<b class="pos">채택</b>' : '✗'}</td></tr>`).join('');
+  const H = R.half, hp = H.pick_test, ha = H.all_test;
+  el.innerHTML = `<p class="note" style="margin:4px 2px 8px">손절을 줄일 방법 후보를 시험했습니다. <b>문턱은 학습 기간(~2022년)만 보고 고르고</b>, 고를 때 안 본 <b>검증 기간(2023년~)</b>에서 <b>손절 비율이 줄고 평균·S&P 대비 수익이 줄지 않을 때만</b>(급등 점수 ${k}점↑와 전체 신호 둘 다) 채택했습니다. 손절 = 20거래일 보유 중 실제로 -15% 손절 매도한 비율. 초록 = 기준보다 좋음, 빨강 = 나쁨.</p>
+  <div style="overflow-x:auto"><table style="font-size:12px">${head}${base}${frows}${erows}</table></div>
+  <p class="note" style="margin:8px 2px 0"><b>⑤ 실적 발표 뒤 애널리스트 전망(가이던스) 변화</b>: ${esc(R.guidance)}.<br>
+  <b>⑥ 변동성 큰 종목 절반만 사기</b>: 검증 기간 ${k}점↑ 중 변동성 큰 종목 ${hp.nvol}/${hp.n}건의 손절 비율 ${hp.vol_stop}%(전체 신호에선 ${ha.vol_stop}%). 절반만 사면 손절로 잃은 돈은 ${hp.eq_stoploss} → ${hp.half_stoploss}로 줄지만, 전체 손익도 ${hp.eq_sum} → ${hp.half_sum}(투자금 1당 평균 ${fmt(hp.eq_per, 2)} → ${fmt(hp.half_per, 2)})로 줄었습니다. 변동성 큰 종목이 손절도 잦지만 더 많이 올라서, 비중을 줄이면 손해였습니다(단위: 종목당 투자금 1을 100으로 본 % 합계).<br>
+  <b>⑦ 청산 방법</b>: 학습 기간에서는 지금 방식(장중 -15% 손절)이 S&P 대비 수익이 가장 좋아 바꾸지 않았습니다. '손절 -20%'나 '종가 기준 -15%'는 검증 기간엔 조금 나았지만 학습 기간에선 조금 나빠(차이 0.1%p 안팎) 채택 근거가 약합니다. 손절 선을 넓히면 손절 횟수는 당연히 줄지만, 한 번 잃을 때 더 크게 잃습니다.<br>
+  <b>채택: ② 추격 매수 경고</b> — 매출 공시를 기다리는 동안 이미 반응일 종가보다 +${R.warn && R.warn.chase}% 넘게 오른 뒤 진입하는 신호. 신호를 지우지 않고 카드에 '⚠' 표시만 하며, 위 '경고 붙은 신호 숨기기'로 가릴 수 있습니다. 검증 표본이 적어(${k}점↑ ${B.pick_test.n}건) 앞으로 달라질 수 있습니다.</p>`;
 }
 function renderYears() {
   const s = D.stats; if (!s || !s.cmp) return;
@@ -94,6 +120,7 @@ function card(e) {
   <div class="px">${esc(e.sec)} · ${esc(e.i)} · 실적 발표 ${e.rep_d.slice(5).replace('-', '/')} → 반응일 ${e.d0.slice(5).replace('-', '/')}${e.din && e.din !== e.d0 ? ` → 매출 공시 뒤 진입 ${e.din.slice(5).replace('-', '/')}` : ''} (진입 ${e.held}거래일 전)</div>
   <div class="badges"><span class="b st">급등 점수 ${e.st}/${FEATS().length || 6}</span>${sb && sb.n ? `<span class="b">검증 기간 ${bucket(e.st)}점 이상 ${sb.n}건: 평균 ${fmt(sb.avg)}, 승률 ${sb.win}%, S&P 대비 ${fmt(sb.ex, 2)}</span>` : ''}</div>
   <div class="badges">${FEATS().map((z, i) => { const ok = e[z.f] != null && e[z.f] >= z.t; return `<span class="b ${ok ? 'ok' : ''}" title="${esc((FLABEL[z.f] || (t => z.f + ' ' + t))(z.t))}">${ok ? '✓' : '·'} ${NUM[i]} ${(FVAL[z.f] || (x => z.f + ' ' + x[z.f]))(e)}</span>` }).join('')}</div>
+  ${warnBadges(e)}
   <div class="badges">
     <span class="b ok">반응일 ${fmt(e.r0)}${e.gap ? ` (갭 ${fmt(e.gap)})` : ''}</span>
     <span class="b ok">EPS ${e.eps} vs 예상 ${e.est ?? '-'} (${fmt(e.sur)})</span>
@@ -112,6 +139,7 @@ function card(e) {
 function waitCard(e) {
   return `<div class="card"><div class="top"><div><span class="tk"><a href="https://finance.yahoo.com/quote/${e.s.replace('.', '-')}" target="_blank">${e.s}</a></span><span class="nm"> ${esc(e.n)}</span></div><div class="big"><span class="b warn">공시 대기</span></div></div>
   <div class="px">${esc(e.sec)} · 실적 발표 ${e.rep_d.slice(5).replace('-', '/')} → 반응일 ${e.d0.slice(5).replace('-', '/')} ${fmt(e.r0)}, 거래량 ${e.vr}배, EPS ${fmt(e.sur)}</div>
+  ${warnBadges(e)}
   <div class="plan">⏳ 다른 조건은 모두 맞췄고, <b>분기 매출 성장(+10%↑)</b>은 SEC 분기 보고서(10-Q/10-K)가 나와야 확인됩니다.${e.rk ? ` 공시됨(${e.rk}) → 다음 거래일 종가에 진입.` : ' 공시되고 매출 성장이 +10% 이상이면, 공시 다음 거래일 종가에 신호가 됩니다.'}<br><span class="note">과거 성과도 같은 기준(매출을 실제로 알 수 있는 날 진입)으로 계산했습니다.</span></div></div>`;
 }
 
@@ -128,7 +156,7 @@ function render() {
       ${list.map(u => `<div style="font-size:13.5px;margin-top:5px"><b>${u.s}</b> ${esc(u.n)} <span class="note">· ${esc(u.sec)} · ${u.when}${u.est != null ? ` · EPS 예상 ${u.est}` : ''}</span></div>`).join('')}</div>`).join('');
     return;
   }
-  const list = D.sig.filter(e => (e.st ?? 0) + (e.wait && e.rev == null && FEATS().some(z => z.f === 'rev') ? 1 : 0) >= minScore()).filter(e => TAB === 'new' ? (e.wait || e.held <= 2) : e.wait ? false : TAB === 'hold' ? e.held > 2 && e.held < 20 : e.held >= 20)
+  const list = D.sig.filter(e => (e.st ?? 0) + (e.wait && e.rev == null && FEATS().some(z => z.f === 'rev') ? 1 : 0) >= minScore()).filter(e => !(HIDEW && warnsOf(e).length)).filter(e => TAB === 'new' ? (e.wait || e.held <= 2) : e.wait ? false : TAB === 'hold' ? e.held > 2 && e.held < 20 : e.held >= 20)
     .sort((a, b) => TAB === 'done' ? a.held - b.held : (b.st - a.st) || (a.held - b.held) || (b.r0 - a.r0));
   let head = '';
   const tag = ALL ? '전체 신호' : `급등 점수 ${K()}점 이상`;

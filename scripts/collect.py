@@ -46,6 +46,9 @@ def passes(ev):
 SCORE = [{"f": "vol60", "t": 35}, {"f": "r0", "t": 10}, {"f": "rev", "t": 30},
          {"f": "sur", "t": 20}, {"f": "vr", "t": 5}, {"f": "mo6", "t": 50}]
 PICK_K = 3  # 사이트 기본 목록은 급등 점수 3점 이상만
+# 손절 줄이기 검증(scripts/risk_backtest.py → docs/data/risk.json)에서 채택된 경고:
+# 진입가가 반응일 종가보다 +3% 넘게 높으면 '추격 매수' 경고 (학습에서 문턱 고르고, 검증에서 손절↓·평균↑ 확인)
+CHASE_T = (L.load("risk.json", {}).get("warn") or {}).get("chase", 3.0)
 
 
 def strength(ev):
@@ -294,6 +297,11 @@ def main():
             ev["din"] = dates[ik].strftime("%Y-%m-%d")
             ce = c.iloc[ik]
             ev["entry"] = round(float(ce), 2)
+            ev["c0"] = round(float(c0), 2)
+            # 추격 매수 경고(scripts/risk_backtest.py): 매출 공시를 기다리는 동안 반응일 종가보다 이미 많이 오른 진입
+            ev["chase"] = round(float(ce / c0 - 1) * 100, 2)
+            if ev["chase"] > CHASE_T:
+                ev["warn"] = ["chase"]
             held = len(dates) - 1 - ik
             ev["held"] = held
             ev["px"] = round(float(c.dropna().iloc[-1]), 2)
