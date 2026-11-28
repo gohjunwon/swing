@@ -143,8 +143,10 @@ def rebound_scan(final):
                  "exit": (dates[i] + pd.tseries.offsets.BDay(REB["hold"])).strftime("%Y-%m-%d"),
                  "prov": bool(last and is_open and not final)}
             j = i + REB["hold"]
-            if j < len(dates):
+            if j < len(dates) and C[y].iloc[j] == C[y].iloc[j] and C[y].iloc[i] == C[y].iloc[i]:
                 e["ret5"] = round(float(C[y].iloc[j] / C[y].iloc[i] - 1) * 100, 2)
+            if e["entry"] != e["entry"]:
+                continue
             e["now"] = round(float(C[y].dropna().iloc[-1]), 2)
             hist[(s, day)] = e
     hl = sorted(hist.values(), key=lambda x: (x["d"], x["s"]), reverse=True)[:200]
