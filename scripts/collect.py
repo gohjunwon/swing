@@ -101,6 +101,58 @@ def company_news(name, sym, since):
     return items
 
 
+# ---------- 급락 반등 (1주 단기) ----------
+REB = {"r20": -0.30, "r5": -0.10, "down": 3, "atr": 0.06, "hold": 5}
+
+
+def rebound_scan(final):
+    """20일 -30%↓, 5일 -10%↓, 3일 연속 하락, 변동성(ATR) 6%↑ 종목 → 그날 종가 무렵 매수, 5거래일 뒤 종가 매도.
+    장중에는 오늘 현재가를 종가로 보고 '예비 신호'를 만든다."""
+    import numpy as np
+    import pandas as pd
+    import yfinance as yf
+    meta = L.constituents()
+    ymap = {s: s.replace(".", "-") for s in meta}
+    raw = yf.download(list(ymap.values()), period="4mo", auto_adjust=True, progress=False, threads=True)
+    H, Lo, C = raw["High"], raw["Low"], raw["Close"]
+    dates = C.index
+    pc = C.shift(1)
+    tr = pd.concat([H - Lo, (H - pc).abs(), (Lo - pc).abs()]).groupby(level=0).max()
+    atrp = tr.rolling(20).mean() / C
+    down = (C < pc)
+    sig_now = (C / C.shift(20) - 1 <= REB["r20"]) & (C / C.shift(5) - 1 <= REB["r5"]) & \
+        down & down.shift(1) & down.shift(2) & (atrp >= REB["atr"])
+    from zoneinfo import ZoneInfo
+    now_et = datetime.now(ZoneInfo("America/New_York"))
+    hm = now_et.hour * 60 + now_et.minute
+    is_open = now_et.weekday() < 5 and 570 <= hm < 960 and dates[-1].date() == now_et.date()
+    old = L.load("rebound.json", {"hist": []})
+    hist = {(h["s"], h["d"]): h for h in old.get("hist", []) if not h.get("prov")}
+    cur = []
+    for i in range(max(0, len(dates) - 15), len(dates)):
+        day = dates[i].strftime("%Y-%m-%d")
+        last = i == len(dates) - 1
+        for s, y in ymap.items():
+            if y not in C.columns or not bool(sig_now[y].iloc[i]):
+                continue
+            e = {"s": s, "n": meta[s]["n"], "sec": meta[s]["s"], "d": day, "entry": round(float(C[y].iloc[i]), 2),
+                 "r20": round(float(C[y].iloc[i] / C[y].iloc[i - 20] - 1) * 100, 1),
+                 "r5": round(float(C[y].iloc[i] / C[y].iloc[i - 5] - 1) * 100, 1),
+                 "atr": round(float(atrp[y].iloc[i]) * 100, 1),
+                 "ma60": round(float(C[y].iloc[i] / C[y].iloc[i - 60:i + 1].mean() - 1) * 100, 1),
+                 "exit": (dates[i] + pd.tseries.offsets.BDay(REB["hold"])).strftime("%Y-%m-%d"),
+                 "prov": bool(last and is_open and not final)}
+            j = i + REB["hold"]
+            if j < len(dates):
+                e["ret5"] = round(float(C[y].iloc[j] / C[y].iloc[i] - 1) * 100, 2)
+            e["now"] = round(float(C[y].dropna().iloc[-1]), 2)
+            hist[(s, day)] = e
+    hl = sorted(hist.values(), key=lambda x: (x["d"], x["s"]), reverse=True)[:200]
+    L.save("rebound.json", {"hist": hl, "asof": dates[-1].strftime("%Y-%m-%d"),
+                            "t": datetime.now(timezone.utc).isoformat(timespec="minutes"), "final": final})
+    print("rebound", sum(1 for h in hl if h["d"] == dates[-1].strftime("%Y-%m-%d")))
+
+
 def stats():
     """research/swing_events.json.gz 로 규칙의 과거 성과 요약"""
     import numpy as np
@@ -146,6 +198,10 @@ def main():
             L.live_quotes(syms)
         except Exception as e:
             print("live fail", e)
+    try:
+        rebound_scan(final="full" in steps)
+    except Exception as e:
+        print("rebound fail", e)
     if "full" not in steps:
         L.save("updated.json", {"t": datetime.now(timezone.utc).isoformat(timespec="minutes")})
         return

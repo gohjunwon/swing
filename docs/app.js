@@ -10,8 +10,8 @@ const bucket = st => String(Math.min(3, st));
 const minScore = () => +($('minSc') ? $('minSc').value : 2);
 
 async function init() {
-  const [sig, up, live, stats, upd] = await Promise.all(['signals.json', 'upcoming.json', 'live.json', 'stats.json', 'updated.json'].map(get));
-  Object.assign(D, { sig: sig ? sig.sig : [], asof: sig && sig.asof, up: up || [], live: live ? live.q : {}, stats, updT: upd && upd.t });
+  const [sig, up, live, stats, upd, reb] = await Promise.all(['signals.json', 'upcoming.json', 'live.json', 'stats.json', 'updated.json', 'rebound.json'].map(get));
+  Object.assign(D, { sig: sig ? sig.sig : [], asof: sig && sig.asof, up: up || [], live: live ? live.q : {}, stats, updT: upd && upd.t, reb });
   $('upd').textContent = upd ? '갱신 ' + new Date(upd.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '데이터 준비 중';
   renderRule(); renderYears(); render();
   if ($('minSc')) $('minSc').onchange = render;
@@ -67,6 +67,8 @@ function card(e) {
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === TAB));
   const v = $('view');
+  $('rule').style.display = TAB === 'reb' ? 'none' : '';
+  if (TAB === 'reb') { renderReb(v); return }
   if (TAB === 'up') {
     if (!D.up.length) { v.innerHTML = '<div class="empty">앞으로 2주 안의 실적 발표 일정이 없습니다.</div>'; return }
     const by = {}; D.up.forEach(u => (by[u.d] = by[u.d] || []).push(u));
@@ -86,6 +88,29 @@ function render() {
     head = `<div class="panel" style="font-size:14px">최근 종료된 신호 ${r.length}개: 20일 평균 <b class="${cls(avg)}">${fmt(avg)}</b>, 수익 낸 비율 <b>${r.length ? Math.round(r.filter(x => x > 0).length / r.length * 100) : '-'}%</b> <span class="note">(이 사이트가 실제로 낸 최근 성과)</span></div>`;
   }
   v.innerHTML = head + (list.length ? list.map(card).join('') : `<div class="empty">${TAB === 'new' ? '최근 2거래일 안에 새 신호가 없습니다.<br>실적 시즌(1·4·7·10월 중순~다음 달 초)에 신호가 많이 나옵니다.' : '해당 종목이 없습니다.'}</div>`);
+}
+
+function renderReb(v) {
+  const R = D.reb; const hist = R ? R.hist : [];
+  const tradingDaysSince = d => { let n = 0; const x = new Date(d); const end = new Date(R.asof); while (x < end) { x.setDate(x.getDate() + 1); if (x.getDay() % 6) n++ } return n };
+  const today = hist.filter(h => h.d === R.asof), open = hist.filter(h => h.d !== R.asof && h.ret5 == null), done = hist.filter(h => h.ret5 != null);
+  const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+  const row = h => { const q = D.live[h.s]; const px = q ? q[0] : h.now; const r = (px / h.entry - 1) * 100;
+    return `<div class="card"><div class="top"><div><span class="tk"><a href="https://finance.yahoo.com/quote/${h.s.replace('.', '-')}" target="_blank">${h.s}</a></span><span class="nm"> ${esc(h.n)}</span></div><div class="big ${cls(h.ret5 ?? r)}">${fmt(h.ret5 ?? r)}</div></div>
+    <div class="px">${esc(h.sec)} · 신호일 ${h.d.slice(5).replace('-', '/')}${h.prov ? ' <b style="color:var(--warn)">(장중 예비 신호 — 종가에 확정)</b>' : ''}</div>
+    <div class="badges"><span class="b ok">20일 ${fmt(h.r20)}</span><span class="b ok">5일 ${fmt(h.r5)}</span><span class="b ok">3일 연속 하락</span><span class="b ok">하루 변동 ${h.atr}%</span><span class="b">60일선 대비 ${fmt(h.ma60)}</span></div>
+    <div class="plan">매수 기준 <b>$${h.entry.toFixed(2)}</b> (신호일 종가) · 현재 <b>$${px.toFixed(2)}</b>${q ? ` <small>(${esc(q[2])} ${esc(q[1])})</small>` : ''}<br>매도 <b>${h.exit.slice(5).replace('-', '/')} 종가</b> (5거래일 보유)${h.ret5 != null ? ` · <b>5일 결과 ${fmt(h.ret5)}</b>` : ''}</div>
+    <details><summary>폭락 이유 확인하기</summary><a href="https://news.google.com/search?q=${encodeURIComponent(h.n + ' stock')}&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">구글 뉴스에서 최근 기사 보기 →</a><div class="note" style="margin-top:4px">파산·회계 부정·소송 같은 회사 자체 문제라면 반등하지 않을 수 있으니 꼭 확인하세요.</div></details></div>` };
+  const dr = done.map(h => h.ret5);
+  v.innerHTML = `<div class="panel"><div style="font-weight:700">급락 반등 규칙 (1주 단기, 1주 +10% 상승 종목의 공통점 조합)</div>
+  <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 최근 20일 <b>-30% 이상</b> 폭락 ② 최근 5일 <b>-10% 이상</b> 하락 ③ <b>3일 연속 하락</b> ④ 평소 하루 변동폭(ATR) <b>6% 이상</b></div>
+  <div class="plan">📉→📈 신호일 <b>종가 무렵 매수</b> → <b>5거래일 뒤 종가에 매도</b> (익절·손절 없이)<br>
+  2022~2026년 검증: 평균 <b>+5.3%</b>, 수익 낸 비율 <b>67%</b>, 중간값 +4.2% · 아무 종목이나 5일 보유하면 평균 +0.4%<br>
+  다음날 시가에 사면 평균 +4.4%, 승률 64%로 조금 낮아집니다.<br>
+  <span class="note">조건 1,800여 가지 × 매도 방법 36가지를 2016~2021년으로 고르고 2022~2026년으로 확인. 손절(-10%·-15%)과 익절(+10%·+15%)은 모두 평균 수익을 낮춰 쓰지 않습니다. 10번 중 1번은 -9% 이상 손실이 나고, 신호는 시장 급락기에 몰려 나옵니다(평균 주 1.5건, 10년 중 약 130주). 한 종목 비중을 작게 나눠 담는 것이 좋습니다.</span></div></div>
+  <h2>오늘 신호 ${R ? `(${R.asof.slice(5).replace('-', '/')})` : ''}</h2>${today.length ? today.map(row).join('') : '<div class="empty">오늘은 조건을 맞춘 종목이 없습니다. 시장이 크게 흔들릴 때 신호가 나옵니다.</div>'}
+  <h2>보유 중 (매도일 전)</h2>${open.length ? open.map(row).join('') : '<div class="empty">없음</div>'}
+  <h2>최근 종료 ${dr.length ? `— 평균 <span class="${cls(avg(dr))}">${fmt(avg(dr))}</span>, 수익 ${Math.round(dr.filter(x => x > 0).length / dr.length * 100)}%` : ''}</h2>${done.length ? done.slice(0, 30).map(row).join('') : '<div class="empty">아직 없음</div>'}`;
 }
 
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.t; render() });
