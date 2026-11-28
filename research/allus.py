@@ -128,6 +128,7 @@ def exits(o, h, l, c):
     hs = np.stack([np.roll(h, -k) for k in range(1, H + 1)])  # k일째 고가 (1=진입일)
     ls = np.stack([np.roll(l, -k) for k in range(1, H + 1)])
     cs = np.stack([np.roll(c, -k) for k in range(1, H + 1)])
+    os_ = np.stack([np.roll(o, -k) for k in range(1, H + 1)])
     ok = idx < n - H - 1
     rules = {"20일 보유": (None, None, None)}
     for sl in (0.07, 0.10, 0.15):
@@ -143,18 +144,21 @@ def exits(o, h, l, c):
         peak = e.copy()
         for k in range(H):
             hi, lo = hs[k], ls[k]
+            op = os_[k] if k > 0 else e  # 진입일은 시가에 샀으므로 갭 없음
             if sl is not None:
-                hit = ~done & (lo <= e * (1 - sl))
-                res[hit] = -sl
+                lvl = e * (1 - sl)
+                hit = ~done & (lo <= lvl)
+                res[hit] = np.minimum(lvl, op)[hit] / e[hit] - 1  # 시가가 이미 손절가 아래면 시가에 매도
                 done |= hit
             if tr is not None:
                 lvl = peak * (1 - tr)
                 hit = ~done & (lo <= lvl) & (k > 0)
-                res[hit] = lvl[hit] / e[hit] - 1
+                res[hit] = np.minimum(lvl, op)[hit] / e[hit] - 1
                 done |= hit
             if tp is not None:
-                hit = ~done & (hi >= e * (1 + tp))
-                res[hit] = tp
+                lvl = e * (1 + tp)
+                hit = ~done & (hi >= lvl)
+                res[hit] = np.maximum(lvl, op)[hit] / e[hit] - 1  # 시가가 목표가 위면 시가에 매도
                 done |= hit
             peak = np.maximum(peak, hi)
         out[name] = np.where(ok, res * 100, np.nan).astype("float32")
@@ -255,22 +259,30 @@ def main():
             rec["conds"] = [names[a], names[b], names[c3]]
             results.append(rec)
     print("triples", len(results), flush=True)
-    for rec in results:  # 학습 기간 최고 매도 규칙
+    for rec in results:  # 학습 기간 최고 매도 규칙 (선택은 학습 기간 기준)
         best = max(rec["ex"].items(), key=lambda kv: kv[1][0])
         rec["best_exit"], rec["best"] = best[0], best[1]
     results.sort(key=lambda r: -r["best"][0])
     top = results[:150]
+    # 두 기간 모두 좋은 (규칙, 매도) 쌍 — 참고용
+    pairs = []
+    for rec in results:
+        for en, v in rec["ex"].items():
+            pairs.append({"conds": rec["conds"], "exit": en, "v": v, "per_week": rec["per_week"], "weeks": rec["weeks"],
+                          "surge_te": rec["surge_te"], "min": min(v[0], v[2])})
+    pairs.sort(key=lambda x: -x["min"])
+    robust = pairs[:200]
     # 최상위 규칙의 연도별 성과
     yearly = []
-    for rec in top[:10]:
+    for rec in robust[:10]:
         m = np.ones(N, bool)
         for k in rec["conds"]:
             m &= B[names.index(k)]
-        r = R[rec["best_exit"]]
+        r = R[rec["exit"]]
         yearly.append({str(y): [int((m & (yrs == y)).sum()), round(float(r[m & (yrs == y)].mean()), 2)]
                        for y in np.unique(yrs) if (m & (yrs == y)).sum()})
     out = {"stocks": used, "samples": N, "weeks": nweeks, "base": base, "base_surge": base_surge,
-           "top": top, "yearly_top10": yearly, "exits": exit_names}
+           "top": top, "robust": robust, "yearly_robust10": yearly, "exits": exit_names}
     with open(OUT, "w", encoding="utf-8") as fh:
         json.dump(out, fh, ensure_ascii=False)
     print("saved", flush=True)
