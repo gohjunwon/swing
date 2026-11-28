@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import lib as L  # noqa: E402
 from universe import us_stocks  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(__file__), "surge_result.json")
+USE_VOL = os.environ.get("VOL") == "1"
+OUT = os.path.join(os.path.dirname(__file__), "surge_vol_result.json" if USE_VOL else "surge_result.json")
 HOLD = 20
 
 
@@ -125,6 +126,18 @@ def main():
         "5일 연속 하락": (C < pc) & (sh(C, 1) < sh(C, 2)) & (sh(C, 2) < sh(C, 3)) & (sh(C, 3) < sh(C, 4)) & (sh(C, 4) < sh(C, 5)),
         "도지": body <= 0.1 * rng,
     }
+    if USE_VOL:
+        vr = V / sh(roll_mean(V, 20), 1)
+        upv = roll(np.where(C > pc, V, 0).astype("float32"), 20, "sum")
+        dnv = roll(np.where(C < pc, V, 0).astype("float32"), 20, "sum")
+        cond.update({
+            "거래량 2배↑": vr >= 2, "거래량 3배↑": vr >= 3, "거래량 5배↑": vr >= 5, "거래량 절반↓": vr <= 0.5,
+            "20일 평균 거래량이 60일 평균의 1.5배↑": roll_mean(V, 20) / roll_mean(V, 60) >= 1.5,
+            "최근 20일 상승일 거래량 > 하락일의 1.5배": upv >= 1.5 * dnv,
+            "장대양봉 + 거래량 2배": bull & (body / O >= 0.04) & (vr >= 2),
+            "60일 고가 돌파 + 거래량 2배": (C > hh(60)) & (vr >= 2),
+            "200일선 돌파 + 거래량 2배": (C > ma[200]) & (pc <= sh(ma[200], 1)) & (vr >= 2),
+        })
     names = list(cond)
 
     # 매도 방식별 거래 수익 (다음날 시가 매수)

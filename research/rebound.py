@@ -15,22 +15,35 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+sys.path.insert(0, os.path.dirname(__file__))
 import lib as L  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(__file__), "rebound_result.json")
+US = os.environ.get("UNIVERSE") == "us"
+OUT = os.path.join(os.path.dirname(__file__), "rebound_us_result.json" if US else "rebound_result.json")
 
 
 def main():
     import yfinance as yf
-    meta = L.constituents()
-    syms = list(meta)
-    ymap = {s: s.replace(".", "-") for s in syms}
-    raw = yf.download(list(ymap.values()) + ["^GSPC"], start="2015-01-01", auto_adjust=True,
-                      progress=False, threads=True)
-    O, H, Lo, C = (raw[k].astype("float64") for k in ["Open", "High", "Low", "Close"])
-    spx = C["^GSPC"]
-    cols = [ymap[s] for s in syms if ymap[s] in C.columns]
-    O, H, Lo, C = (x[cols] for x in (O, H, Lo, C))
+    if US:
+        from universe import us_stocks
+        from surge import download
+        syms = sorted(us_stocks())
+        P = download(syms + ["^GSPC"], "2015-01-01")
+        spx = P["Close"]["^GSPC"].astype("float64")
+        keep = [c for c in P["Close"].columns if c != "^GSPC" and P["Close"][c].notna().sum() > 300]
+        O, H, Lo, C, Vv = (P[k][keep].astype("float32") for k in ["Open", "High", "Low", "Close", "Volume"])
+        liq = ((C >= 5) & ((C * Vv).rolling(20).mean() >= 5e6)).values
+    else:
+        meta = L.constituents()
+        syms = list(meta)
+        ymap = {s: s.replace(".", "-") for s in syms}
+        raw = yf.download(list(ymap.values()) + ["^GSPC"], start="2015-01-01", auto_adjust=True,
+                          progress=False, threads=True)
+        O, H, Lo, C = (raw[k].astype("float64") for k in ["Open", "High", "Low", "Close"])
+        spx = C["^GSPC"]
+        cols = [ymap[s] for s in syms if ymap[s] in C.columns]
+        O, H, Lo, C = (x[cols] for x in (O, H, Lo, C))
+        liq = np.ones(C.shape, bool)
     pc = C.shift(1)
     ma = {n: C.rolling(n).mean() for n in (5, 20, 60, 200)}
     body = (C - O).abs()
@@ -47,7 +60,7 @@ def main():
 
     valid = (C.index >= "2016-01-01") & (np.arange(len(C)) < len(C) - 11)
     rows = (ma[200].notna().values & C.notna().values & C.shift(-10).notna().values & O.shift(-1).notna().values
-            & valid[:, None])
+            & valid[:, None] & liq)
     days = np.repeat(np.arange(len(C))[:, None], C.shape[1], axis=1)[rows]
     stk = np.repeat(np.arange(C.shape[1])[None, :], len(C), axis=0)[rows]
     years = C.index.year.values[days]

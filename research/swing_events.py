@@ -11,7 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import lib as C  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(__file__), "swing_events.json.gz")
+US = os.environ.get("UNIVERSE") == "us"
+OUT = os.path.join(os.path.dirname(__file__), "swing_events_us.json.gz" if US else "swing_events.json.gz")
 
 
 def earnings(sym):
@@ -41,17 +42,35 @@ def main():
     import numpy as np
     import pandas as pd
     import yfinance as yf
-    meta = C.constituents()
-    syms = list(meta)
-    ymap = {s: s.replace(".", "-") for s in syms}
-    raw = yf.download(list(ymap.values()) + ["^GSPC"], start="2015-06-01", auto_adjust=True,
-                      progress=False, threads=True)
-    O, H, L, Cl, V = (raw[k] for k in ["Open", "High", "Low", "Close", "Volume"])
+    if US:
+        from universe import us_stocks
+        sys.path.insert(0, os.path.dirname(__file__))
+        from surge import download
+        uni = us_stocks()
+        # SEC 종목코드 → CIK
+        tick = json.loads(C.get("https://www.sec.gov/files/company_tickers.json"))
+        cikmap = {v["ticker"].upper(): int(v["cik_str"]) for v in tick.values()}
+        meta = {s: {"n": v["n"], "s": v["x"], "cik": cikmap.get(s.replace(".", "-")) or cikmap.get(s)} for s, v in uni.items()}
+        syms = sorted(meta)
+        P = download(syms + ["^GSPC"], "2015-06-01")
+        ymap = {s: s.replace(".", "-") for s in syms}
+        O, H, L, Cl, V = (P[k] for k in ["Open", "High", "Low", "Close", "Volume"])
+    else:
+        meta = C.constituents()
+        syms = list(meta)
+        ymap = {s: s.replace(".", "-") for s in syms}
+        raw = yf.download(list(ymap.values()) + ["^GSPC"], start="2015-06-01", auto_adjust=True,
+                          progress=False, threads=True)
+        O, H, L, Cl, V = (raw[k] for k in ["Open", "High", "Low", "Close", "Volume"])
     spx = Cl["^GSPC"]
     spx200 = spx.rolling(200).mean()
     dates = Cl.index
     print("prices", Cl.shape)
 
+    if US:  # 최근 몇 년 사이 거래대금 $500만 이상인 적이 있는 종목만 실적 일정 조회
+        dv = (Cl * V).rolling(20).mean().max()
+        syms = [s for s in syms if ymap[s] in dv.index and dv[ymap[s]] >= 5e6]
+        print("liquid syms", len(syms), flush=True)
     with ThreadPoolExecutor(6) as ex:
         earn = dict(ex.map(earnings, syms))
     print("earnings events", sum(len(v) for v in earn.values()))
@@ -84,6 +103,8 @@ def main():
             if i0 < 252 or i0 + 1 >= len(dates):
                 continue
             if np.isnan(c.iloc[i0]) or np.isnan(c.iloc[i0 - 1]) or np.isnan(o.iloc[i0]):
+                continue
+            if US and (c.iloc[i0 - 1] < 5 or (c.iloc[i0 - 21:i0 - 1] * v.iloc[i0 - 21:i0 - 1]).mean() < 5e6):
                 continue
             pc, c0 = c.iloc[i0 - 1], c.iloc[i0]
             rng = h.iloc[i0] - lo.iloc[i0]

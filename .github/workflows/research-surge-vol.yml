@@ -1,0 +1,23 @@
+name: research-surge-vol
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install yfinance pandas lxml
+      - run: VOL=1 python research/surge.py
+      - name: commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add research/surge_vol_result.json
+          git commit -m "research-surge-vol 결과" || echo "no changes"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 10; done
