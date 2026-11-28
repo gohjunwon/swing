@@ -54,9 +54,27 @@ def get(url, tries=3):
             time.sleep(2 * (i + 1))
 
 
+CHANGED = []  # 이번 실행에서 내용이 실제로 바뀐 파일
+
+
+def _strip_t(o):
+    return {k: v for k, v in o.items() if k != "t"} if isinstance(o, dict) else o
+
+
 def save(name, obj):
-    with open(os.path.join(DATA, name), "w", encoding="utf-8") as f:
+    """내용이 같으면(시각 't'만 다르면) 파일을 건드리지 않음 → 불필요한 커밋 방지"""
+    path = os.path.join(DATA, name)
+    if name != "updated.json":
+        try:
+            with open(path, encoding="utf-8") as f:
+                if _strip_t(json.load(f)) == _strip_t(json.loads(json.dumps(obj, ensure_ascii=False))):
+                    return False
+        except Exception:
+            pass
+        CHANGED.append(name)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    return True
 
 
 def load(name, default):

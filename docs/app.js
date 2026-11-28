@@ -17,37 +17,63 @@ async function init() {
   if ($('minSc')) $('minSc').onchange = render;
 }
 
+const RULE_OF = s => s.adopted === 'old' ? s.old : s.new;
+function row(lbl, v, x = '') { return v && v.n ? `<tr><td>${lbl}</td><td>${v.n}</td><td class="${cls(v.avg)}">${fmt(v.avg)}</td><td class="${cls(v.med)}">${fmt(v.med)}</td><td>${v.win}%</td><td class="${cls(v.ex)}">${fmt(v.ex, 2)}</td><td>${v.stop}%</td><td class="neg">${fmt(v.dd_worst)}</td>${x}</tr>` : '' }
+const HEAD = '<tr><th></th><th>신호</th><th>평균</th><th>중앙값</th><th>승률</th><th>S&P 대비</th><th>손절</th><th>최대 낙폭</th></tr>';
+
 function renderRule() {
-  const s = D.stats; if (!s) { $('rule').innerHTML = '<div class="note">규칙 성과 자료 준비 중</div>'; return }
-  const a = s.all;
-  $('rule').innerHTML = `<div style="font-weight:700">신호 규칙 (실적 발표 ${s.base.n.toLocaleString()}건, ${s.range[0].slice(0, 4)}~${s.range[1].slice(0, 4)}년 백테스트로 선정)</div>
-  <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 실적 발표 다음 반응일에 <b>+3% 이상 상승 마감</b> ② <b>EPS 예상치 상회</b> ③ 거래량 <b>평소의 2배 이상</b> ④ 그날 <b>고가 쪽에서 마감</b>(하루 범위의 위쪽 절반) ⑤ 발표 분기 <b>매출 1년 전보다 +10% 이상</b><br>❌ 제외: 실적 발표 전 <b>하락 추세</b>였던 종목 (50일 평균보다 10% 넘게 아래 · 최근 20일 10% 넘게 하락 · 52주 고가보다 20% 넘게 아래) — 과거 -15% 손절 종목의 공통점</div>
-  <div style="margin-top:10px"><label class="note" for="minSc"><b style="color:var(--ink)">급등 점수</b> 몇 점 이상만 볼까요? (4주 안에 +15% 넘게 오른 종목들의 공통점 6가지 중 맞춘 개수)</label>
-  <select id="minSc" style="font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:100%;margin-top:4px">${[0, 1, 2, 3].map(k => { const v = s.atleast && s.atleast[k]; return `<option value="${k}"${k === 2 ? ' selected' : ''}>${k}점 이상${v ? ` — 20일 평균 ${fmt(v.r20s)}, 승률 ${v.w20}%, 15%↑ 도달 ${v.big}%, 손절 ${v.stop}% (${v.n}건)` : ''}${k === 2 ? ' · 추천' : ''}</option>` }).join('')}</select>
-  <p class="note" style="margin:5px 2px 0">① 평소 변동성 큼(연 35%↑) ② 반응일 +10%↑ ③ 매출 성장 30%↑ ④ EPS 서프라이즈 20%↑ ⑤ 거래량 5배↑ ⑥ 최근 6개월 +50%↑. 점수가 높을수록 크게 오를 확률과 평균 수익이 커지지만, 손절(-15%)까지 갈 확률도 함께 커집니다.</p></div>
-  <div class="plan">📈 반응일 종가 무렵 매수 → <b>20거래일(약 4주) 보유 후 매도</b><br>과거 ${a.n.toLocaleString()}번 신호: 20일 평균 <b>${fmt(a.f20)}</b>, 수익 낸 비율 <b>${a.w20}%</b>, -15% 손절 도달 <b>${a.stop}%</b>${s.before ? ` <span class="note">(제외 전 ${s.before.stop}%)</span>` : ''}, 같은 기간 S&P 500보다 평균 ${fmt(a.ex20)} · 40일 보유 시 평균 ${fmt(a.f40)}<br><b>최근 5년(2021.12~2026.11) 시뮬레이션, 급등 점수 2점 이상: 누적 +59%</b> (자산을 10칸으로 나눠 신호마다 한 칸씩, -15% 손절·수수료 포함) · 연도별 2022 -1.5% · 2023 +8.3% · 2024 +16.6% · 2025 +6.9% · 2026 +19.8% · 같은 기간 S&P 500 +59%<br><span class="note">전체 실적 발표 종목 평균(20일 ${fmt(s.base.f20)}, ${s.base.w20}%)보다 나았고, 2016~2026년 매년 평균 수익이 플러스였습니다. 중간에 -4% 안팎 흔들리는 것이 보통이라 촘촘한 손절은 성과를 오히려 낮췄습니다(비상 손절 -15%만 표시).</span></div>`;
+  const s = D.stats; if (!s || !s.cmp) { $('rule').innerHTML = '<div class="note">규칙 성과 자료 준비 중</div>'; return }
+  const R = RULE_OF(s), c = s.cmp[s.adopted], o = s.cmp.old, n = s.cmp.new;
+  const ex = Object.entries(R.excl || {});
+  $('rule').innerHTML = `<div style="font-weight:700">신호 규칙 (실적 발표 ${s.events_pit.toLocaleString()}건, ${s.range[0].slice(0, 4)}~${s.range[1].slice(0, 4)}년)</div>
+  <div style="font-size:13.5px;margin-top:6px;line-height:1.7">① 실적 발표 다음 반응일에 <b>+3% 이상 상승 마감</b> ② <b>EPS 예상치 상회</b> ③ 거래량 <b>평소의 2배 이상</b> ④ 그날 <b>고가 쪽에서 마감</b>(하루 범위의 위쪽 절반) ⑤ 발표 분기 <b>매출 1년 전보다 +10% 이상</b>${ex.length ? '<br>❌ 제외: 실적 발표 전 하락 추세(50일 평균 -10%·20일 -10%·52주 고가 -20%)' : ''}</div>
+  <div style="margin-top:10px"><label class="note" for="minSc"><b style="color:var(--ink)">급등 점수</b> 몇 점 이상만 볼까요? (6가지 중 맞춘 개수)</label>
+  <select id="minSc" style="font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:100%;margin-top:4px">${[0, 1, 2, 3].map(k => { const v = s.strength && s.strength[k] && s.strength[k].test; return `<option value="${k}"${k === 2 ? ' selected' : ''}>${k}점 이상${v && v.n ? ` — 검증 기간 평균 ${fmt(v.avg)}, 승률 ${v.win}%, S&P 대비 ${fmt(v.ex, 2)} (${v.n}건)` : ''}${k === 2 ? ' · 추천' : ''}</option>` }).join('')}</select>
+  <p class="note" style="margin:5px 2px 0">① 평소 변동성 큼(연 35%↑) ② 반응일 +10%↑ ③ 매출 성장 30%↑ ④ EPS 서프라이즈 20%↑ ⑤ 거래량 5배↑ ⑥ 최근 6개월 +50%↑. 점수가 높을수록 평균 수익이 컸지만 건수가 적고 흔들림도 큽니다.</p></div>
+  <div class="plan">📈 반응일 종가 무렵 매수 → <b>${R.hold}거래일(약 4주) 보유 후 매도</b> · 비상 손절 <b>-${R.stop}%</b><br>
+  <b>검증 기간(${s.split.slice(0, 4)}년~, 규칙 고를 때 안 본 기간)</b>: ${c.test.n}건, 평균 <b>${fmt(c.test.avg)}</b>, 중앙값 ${fmt(c.test.med)}, 승률 <b>${c.test.win}%</b>, 같은 기간 S&P 500보다 <b>${fmt(c.test.ex, 2)}</b><br>
+  학습 기간(~${+s.split.slice(0, 4) - 1}년): ${c.train.n}건, 평균 ${fmt(c.train.avg)}, 승률 ${c.train.win}%, S&P 대비 ${fmt(c.train.ex, 2)}<br>
+  <span class="note">⚠️ 검증 기간에는 S&P 500을 거의 못 이겼습니다(초과 ${fmt(c.test.ex, 2)}). 급등 점수가 높은 신호만 S&P보다 나았습니다. 소액·분산으로만 참고하세요.</span></div>
+  <details style="margin-top:8px"><summary>고치기 전 vs 후 (같은 사건, 같은 계산)</summary>
+  <table>${HEAD}${row('전 규칙 · 학습', o.train)}${row('새 규칙 · 학습', n.train)}${row('전 규칙 · 검증', o.test)}${row('새 규칙 · 검증', n.test)}${row('아무 실적 종목 · 검증', s.base.test)}</table>
+  <p class="note" style="margin:6px 2px 0">전 규칙: 하락 추세 제외 3가지 + 손절 -15%. 새 규칙: 제외 없음 + 손절 -20% (학습 기간만 보고 고름, 검증에서 나쁘면 전 규칙 유지 → 이번엔 ${s.adopted === 'new' ? '새 규칙 채택' : '전 규칙 유지'}). 최대 낙폭은 보유 중 가장 깊이 빠진 정도(손절 전 장중 저가 기준).<br>
+  <b>생존편향 보정</b>: 실적 발표 날짜에 실제로 S&P 500에 있던 종목만 셌습니다(${s.dropped_not_member.toLocaleString()}건 제외). 다만 그동안 지수에서 빠진 종목 ${s.gone_tickers}개의 과거 사건은 자료가 없어 빠져 있어, 실제 성과는 이보다 조금 나쁠 수 있습니다. 보정 전 검증 성과는 평균 ${fmt(c.nopit_test.avg)}·S&P 대비 ${fmt(c.nopit_test.ex, 2)}로 부풀려져 있었습니다.</p></details>`;
 }
 function renderYears() {
-  const s = D.stats; if (!s) return;
-  const st = s.strength, names = { 0: '0', 1: '1', 2: '2', 3: '3 이상' };
-  $('years').innerHTML = `<table><tr><th>연도</th><th>신호</th><th>20일 평균</th><th>승률</th><th>손절</th><th>40일 평균</th></tr>` +
-    Object.entries(s.years).map(([y, v]) => `<tr><td>${y}</td><td>${v.n}</td><td class="${cls(v.f20)}">${fmt(v.f20)}</td><td>${v.w20}%</td><td>${v.stop}%</td><td class="${cls(v.f40)}">${fmt(v.f40)}</td></tr>`).join('') + `</table>
-    <div style="font-weight:600;margin-top:12px;font-size:14px">급등 점수별</div>
-    <table><tr><th>점수</th><th>신호</th><th>20일(손절 포함)</th><th>승률</th><th>15%↑ 도달</th><th>손절</th></tr>` +
-    Object.entries(st).map(([k, v]) => `<tr><td>${names[k]}</td><td>${v.n}</td><td class="${cls(v.r20s)}">${fmt(v.r20s)}</td><td>${v.w20}%</td><td>${v.big}%</td><td>${v.stop}%</td></tr>`).join('') + '</table>';
+  const s = D.stats; if (!s || !s.cmp) return;
+  const o = s.cmp.old.years, n = s.cmp.new.years, sp = s.split.slice(0, 4);
+  $('years').innerHTML = `<table><tr><th>연도</th><th>전 규칙</th><th>승률</th><th>새 규칙</th><th>승률</th><th>건수(새)</th></tr>` +
+    Object.keys(n).map(y => `<tr${y >= sp ? ' style="background:#f3f7f6"' : ''}><td>${y}${y >= sp ? ' 검증' : ''}</td><td class="${cls(o[y] && o[y].avg)}">${o[y] ? fmt(o[y].avg) : '-'}</td><td>${o[y] ? o[y].win + '%' : '-'}</td><td class="${cls(n[y].avg)}">${fmt(n[y].avg)}</td><td>${n[y].win}%</td><td>${n[y].n}</td></tr>`).join('') + `</table>
+    <div style="font-weight:600;margin-top:12px;font-size:14px">급등 점수별 (점수 이상)</div>
+    <table><tr><th>점수</th><th>학습 평균</th><th>학습 S&P 대비</th><th>검증 평균</th><th>검증 S&P 대비</th><th>검증 건수</th></tr>` +
+    Object.entries(s.strength).map(([k, v]) => `<tr><td>${k}점↑</td><td class="${cls(v.train.avg)}">${fmt(v.train.avg)}</td><td class="${cls(v.train.ex)}">${fmt(v.train.ex, 2)}</td><td class="${cls(v.test.avg)}">${fmt(v.test.avg)}</td><td class="${cls(v.test.ex)}">${fmt(v.test.ex, 2)}</td><td>${v.test.n}</td></tr>`).join('') + '</table>' + peakTable();
+}
+// 예상 고점 시기: 과거 같은 신호(같은 급등 점수대)에서 진입 → 20거래일 안 최고가까지 걸린 거래일
+function addBD(d, n) { const x = new Date(d + 'T12:00:00'); while (n > 0) { x.setDate(x.getDate() + 1); if (x.getDay() % 6) n-- } return `${x.getMonth() + 1}/${x.getDate()}` }
+function peakOf(st) { const P = D.stats && D.stats.peak; return P ? (P[bucket(st)] || P.all) : null }
+function peakTxt(p) { return p.exact ? `중앙값 ${p.q50[0]}거래일째, 25~75%는 ${p.q25[0]}~${p.q75[1]}일` : `중앙값이 든 구간 ${p.q50[0]}~${p.q50[1]}거래일째(${p.share[p.q50[0] + '~' + p.q50[1]]}%), 25~75%는 ${p.q25[0]}~${p.q75[1]}일` }
+function peakTable() {
+  const P = D.stats.peak; if (!P || !P.all) return '';
+  const names = { 0: '0점', 1: '1점', 2: '2점', 3: '3점 이상', all: '전체' };
+  return `<div style="font-weight:600;margin-top:12px;font-size:14px">최고가까지 걸린 기간 (진입 후 20거래일 안)</div>
+  <table><tr><th>점수</th><th>표본</th><th>1~5일</th><th>6~10일</th><th>11~20일</th><th>오른 적 없음</th></tr>` +
+    ['all', '0', '1', '2', '3'].filter(k => P[k]).map(k => { const p = P[k]; return `<tr><td>${names[k]}</td><td>${p.n}</td>${p.share ? ['1~5', '6~10', '11~20'].map(b => `<td>${p.share[b]}%</td>`).join('') : `<td colspan="3">${peakTxt(p)}</td>`}<td>${p.nohigh}%</td></tr>` }).join('') +
+    `</table><p class="note" style="margin:5px 2px 0">추정치입니다. 지금 자료로는 1~5·6~10·11~20일 구간만 알 수 있어 날짜 범위가 넓습니다(매달 연구 갱신 후 정확한 날로 바뀜). 휴장일은 반영하지 않았습니다.</p>`;
 }
 
 function priceOf(e) { const q = D.live[e.s]; return q ? { p: q[0], t: `${q[2]} ${q[1]}` } : { p: e.px, t: `${D.asof ? D.asof.slice(5) : ''} 종가` } }
 function card(e) {
   const pr = priceOf(e); const ret = (pr.p / e.entry - 1) * 100;
-  const sb = D.stats && D.stats.strength[bucket(e.st)];
-  const stop = e.entry * 0.85;
+  const sb = D.stats && D.stats.strength && D.stats.strength[bucket(e.st)] && D.stats.strength[bucket(e.st)].test;
+  const SL = D.stats && D.stats.cmp ? RULE_OF(D.stats).stop : 20;
+  const stop = e.entry * (1 - SL / 100);
+  const pk = peakOf(e.st ?? 0);
   const left = Math.max(0, 20 - e.held);
   const news = (e.news || []).map(n => `<a href="${esc(n.u)}" target="_blank" rel="noopener">${esc(n.k || n.t)}${n.k && n.k !== n.t ? `<br><small style="color:var(--mute)">${esc(n.t)}</small>` : ''} <small style="color:var(--mute)">· ${esc(n.s)} ${esc(n.d)}</small></a>`).join('');
   return `<div class="card"><div class="top"><div><span class="tk"><a href="https://finance.yahoo.com/quote/${e.s.replace('.', '-')}" target="_blank">${e.s}</a></span><span class="nm"> ${esc(e.n)}</span></div>
   <div class="big ${cls(ret)}">${fmt(ret)}</div></div>
   <div class="px">${esc(e.sec)} · ${esc(e.i)} · 실적 발표 ${e.rep_d.slice(5).replace('-', '/')} → 반응일 ${e.d0.slice(5).replace('-', '/')} (${e.held}거래일 전)</div>
-  <div class="badges"><span class="b st">급등 점수 ${e.st}/6</span>${sb ? `<span class="b">과거 같은 점수 ${sb.n}건: 20일 평균 ${fmt(sb.r20s)}, 15%↑ 도달 ${sb.big}%, 손절 ${sb.stop}%</span>` : ''}</div>
+  <div class="badges"><span class="b st">급등 점수 ${e.st}/6</span>${sb && sb.n ? `<span class="b">검증 기간 ${bucket(e.st)}점 이상 ${sb.n}건: 평균 ${fmt(sb.avg)}, 승률 ${sb.win}%, S&P 대비 ${fmt(sb.ex, 2)}</span>` : ''}</div>
   <div class="badges">${[[e.vol60 >= 35, `변동성 연 ${e.vol60 ?? '-'}%`], [e.r0 >= 10, `반응일 ${fmt(e.r0)}`], [e.rev >= 30, `매출 ${fmt(e.rev)}`], [e.sur >= 20, `서프라이즈 ${fmt(e.sur)}`], [e.vr >= 5, `거래량 ${e.vr}배`], [e.mo6 >= 50, `6개월 ${fmt(e.mo6)}`]].map(([ok, t], i) => `<span class="b ${ok ? 'ok' : ''}">${ok ? '✓' : '·'} ${'①②③④⑤⑥'[i]} ${t}</span>`).join('')}</div>
   <div class="badges">
     <span class="b ok">반응일 ${fmt(e.r0)}${e.gap ? ` (갭 ${fmt(e.gap)})` : ''}</span>
@@ -58,7 +84,7 @@ function card(e) {
   </div>
   <div class="plan">매수 기준가 <b>$${e.entry.toFixed(2)}</b> (반응일 종가) · 현재 <b>$${pr.p.toFixed(2)}</b> <small>(${esc(pr.t)})</small><br>
   매도 예정 <b>${e.exit20.slice(5).replace('-', '/')}</b> (20거래일${left ? `, ${left}거래일 남음` : ' 경과'}) · 더 길게 보면 ${e.exit40.slice(5).replace('-', '/')} (40거래일)<br>
-  비상 손절 <b>$${stop.toFixed(2)}</b> (-15%) · 같은 기간 S&P 500 ${fmt(e.spx)}${e.ret20 != null ? ` · <b>20일 결과 ${fmt(e.ret20)}</b>` : ''}</div>
+  비상 손절 <b>$${stop.toFixed(2)}</b> (-${SL}%)${pk ? `<br>예상 고점 시기 <b>${addBD(e.d0, pk.q50[0])}~${addBD(e.d0, pk.q50[1])}</b> 무렵 (넓게 ${addBD(e.d0, pk.q25[0])}~${addBD(e.d0, pk.q75[1])}) <small>(과거 비슷한 신호 ${pk.n}건 기준 ${peakTxt(pk)} · 추정)</small>` : ''} · 같은 기간 S&P 500 ${fmt(e.spx)}${e.ret20 != null ? ` · <b>20일 결과 ${fmt(e.ret20)}</b>` : ''}</div>
   ${e.held <= 2 ? '' : e.held < 20 ? `<div class="note" style="margin-top:6px">이미 ${e.held}거래일 지났습니다. 과거 성과는 반응일 종가 매수 기준이라, 지금 사면 남은 기간 기대 수익이 더 작습니다.</div>` : ''}
   <details><summary>관련 뉴스 (한국어 번역)</summary>${news || '<div class="note">저장된 뉴스 없음</div>'}
   <a href="https://news.google.com/search?q=${encodeURIComponent(e.n + ' earnings')}&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">구글 뉴스에서 더 보기 →</a></details></div>`;

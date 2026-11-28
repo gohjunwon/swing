@@ -3,7 +3,7 @@
 검증된 규칙 (2016~2026 실적 발표 2만여 건 백테스트):
   실적 발표 반응일에 +3% 이상 상승 마감, EPS 예상치 상회, 거래량 평소 2배 이상,
   당일 고가 쪽(하루 범위의 위쪽 절반)에서 마감, 발표 분기 매출 1년 전보다 +10% 이상
-  → 반응일 종가에 사서 20거래일(약 4주) 보유
+  → 반응일 종가에 사서 20거래일(약 4주) 보유, 비상 손절 -20%
 
 만드는 파일 (docs/data/):
   signals.json  최근 60거래일 안의 신호와 진행 상황
@@ -24,9 +24,12 @@ sys.path.insert(0, os.path.dirname(__file__))
 import lib as L  # noqa: E402
 
 RULE = {"r0": 3, "sur": 0, "vr": 2, "clv": 0.5, "rev": 10}
-# 손절(-15%) 종목의 공통점 = 실적 발표 전 하락 추세 → 제외
-EXCL = {"ma50": -10, "pre20": -10, "hi52": -20}
+# 2026-11 재검증(scripts/backtest.py): 그 시점 S&P 500 종목만 쓰고 학습 2016~2022 / 검증 2023~ 로 나눔.
+# 예전 제외 조건(50일선 -10%·20일 -10%·52주 고가 -20%)은 학습 기간에서도 성과를 낮춰 뺐고,
+# 손절은 -15% → -20%(비상용). 검증 기간: 전 규칙 평균 +0.95%·S&P 대비 -0.03%p → 새 규칙 +1.00%·+0.16%p
+EXCL = {}
 HOLD = 20
+STOP = 20
 
 
 def passes(ev):
@@ -34,7 +37,7 @@ def passes(ev):
             and ev["vr"] is not None and ev["vr"] >= RULE["vr"]
             and ev["clv"] is not None and ev["clv"] >= RULE["clv"]
             and ev["rev"] is not None and ev["rev"] >= RULE["rev"]
-            and ev["ma50"] > EXCL["ma50"] and ev["pre20"] > EXCL["pre20"] and ev["hi52"] > EXCL["hi52"])
+            and all(ev[k] > v for k, v in EXCL.items()))
 
 
 def strength(ev):
@@ -156,33 +159,10 @@ def rebound_scan(final):
 
 
 def stats():
-    """research/swing_events.json.gz 로 규칙의 과거 성과 요약"""
-    import numpy as np
-    import pandas as pd
-    path = os.path.join(os.path.dirname(__file__), "..", "research", "swing_events.json.gz")
-    d = pd.DataFrame(json.load(gzip.open(path, "rt")))
-    m = (d.r0 >= RULE["r0"]) & (d.sur > RULE["sur"]) & (d.vr >= RULE["vr"]) & (d.clv >= RULE["clv"]) & (d.rev >= RULE["rev"])
-    before = d[m]
-    m &= (d.ma50 > EXCL["ma50"]) & (d.pre20 > EXCL["pre20"]) & (d.hi52 > EXCL["hi52"])
-    x = d[m].copy()
-    x["yr"] = x.d.str[:4]
-    x = x.dropna(subset=["f20"])
-    x["st"] = (x.vol60 >= 35).astype(int) + (x.r0 >= 10).astype(int) + (x.rev >= 30).astype(int) + \
-        (x.sur >= 20).astype(int) + (x.vr >= 5).astype(int) + (x.mo6 >= 50).astype(int)
-    x["sb"] = x.st.clip(upper=3)  # 0 / 1 / 2 / 3이상
-    def summ(g):
-        return {"n": int(len(g)), "f10": round(float(g.f10.mean()), 2), "f20": round(float(g.f20.mean()), 2),
-                "w20": round(float((g.f20 > 0).mean()) * 100), "f40": round(float(g.f40.mean()), 2),
-                "w40": round(float((g.f40 > 0).mean()) * 100), "ex20": round(float((g.f20 - g.m20).mean()), 2),
-                "dd20": round(float(g.dd20.median()), 1), "stop": round(float((g.dd20 <= -15).mean()) * 100, 1),
-                "big": round(float((g.mx20 >= 15).mean()) * 100) if "mx20" in g else None,
-                "r20s": round(float(np.where(g.dd20 <= -15, -15, g.f20).mean()), 2)}
-    allev = {"n": int(len(d)), "f20": round(float(d.f20.mean()), 2), "w20": round(float((d.f20 > 0).mean()) * 100)}
-    out = {"rule": RULE, "excl": EXCL, "hold": HOLD, "all": summ(x), "base": allev, "before": summ(before),
-           "years": {y: summ(g) for y, g in x.groupby("yr")},
-           "strength": {str(int(k)): summ(g) for k, g in x.groupby("sb")},
-           "atleast": {str(k): summ(x[x.st >= k]) for k in range(4)},
-           "range": [d.d.min(), d.d.max()]}
+    """규칙의 과거 성과 — 생존편향 보정·학습/검증 분리 (scripts/backtest.py)"""
+    import backtest
+    out = backtest.run()
+    out.update({"rule": RULE, "excl": EXCL, "hold": HOLD, "stop": STOP})
     L.save("stats.json", out)
 
 
@@ -205,7 +185,9 @@ def main():
     except Exception as e:
         print("rebound fail", e)
     if "full" not in steps:
-        L.save("updated.json", {"t": datetime.now(timezone.utc).isoformat(timespec="minutes")})
+        if L.CHANGED:  # 바뀐 게 없으면 시각도 그대로 → 커밋 없음
+            L.save("updated.json", {"t": datetime.now(timezone.utc).isoformat(timespec="minutes")})
+        print("changed", L.CHANGED)
         return
 
     raw = yf.download(list(ymap.values()) + ["^GSPC"], period="2y", auto_adjust=True, progress=False, threads=True)

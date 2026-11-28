@@ -18,6 +18,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install yfinance pandas lxml
+      - name: S&P 500 편입·편출 기록 새로 받기 (실패하면 저장된 것 사용)
+        run: |
+          curl -fsSL -o /tmp/m.csv "https://raw.githubusercontent.com/fja05680/sp500/master/sp500_ticker_start_end.csv" \
+            && [ "$(wc -l < /tmp/m.csv)" -gt 1000 ] && cp /tmp/m.csv research/sp500_membership.csv || echo "기록 갱신 실패 — 기존 파일 사용"
       - run: python research/swing_events.py && python -c "import sys;sys.path.insert(0,'scripts');import collect;collect.stats()"
       - name: commit
         run: |

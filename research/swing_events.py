@@ -141,6 +141,8 @@ def main():
                     ev[f"m{hz}"] = round(float(spx.iloc[j] / spx.iloc[i0] - 1) * 100, 2)
                     ev[f"dd{hz}"] = round(float(lo.iloc[i0 + 1:j + 1].min() / c0 - 1) * 100, 2)
                     ev[f"mx{hz}"] = round(float(h.iloc[i0 + 1:j + 1].max() / c0 - 1) * 100, 2)
+                    if hz in (20, 40):  # 최고가까지 걸린 거래일 (고점 시기 추정용)
+                        ev[f"pk{hz}"] = int(np.nanargmax(h.iloc[i0 + 1:j + 1].to_numpy(dtype=float))) + 1
             rows.append(ev)
     with gzip.open(OUT, "wt", encoding="utf-8") as f:
         json.dump(rows, f, separators=(",", ":"))

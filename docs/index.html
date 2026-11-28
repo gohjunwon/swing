@@ -45,7 +45,7 @@ footer{padding:0 16px 30px;font-size:12px;color:var(--mute)}
 <body>
 <header>
   <h1>스윙 레이더 · 실적 발표 후 추세</h1>
-  <div class="sub">S&P 500 · 좋은 실적에 강하게 오른 종목이 몇 주간 더 오르는 흐름 · <span id="upd">불러오는 중…</span> · <a href="rebound.html" style="color:var(--acc)">급락 반등 레이더 →</a> · <a href="surge.html" style="color:var(--acc)">장기선 바닥(미국 전체) →</a></div>
+  <div class="sub">S&P 500 · 좋은 실적에 강하게 오른 종목이 몇 주간 더 오르는 흐름 · <span id="upd">불러오는 중…</span> · <a href="rebound.html" style="color:var(--acc)">급락 반등 레이더(1주, 보유 기간 범위 밖) →</a></div>
 </header>
 <main>
   <div class="panel" id="rule"></div>
@@ -54,12 +54,12 @@ footer{padding:0 16px 30px;font-size:12px;color:var(--mute)}
     <button data-t="hold">보유 기간 중</button>
     <button data-t="done">종료된 신호</button>
     <button data-t="up">곧 실적 발표</button>
-    <button data-t="reb">급락 반등 (1주)</button>
+    <button data-t="reb">급락 반등 (1주 · 범위 밖)</button>
   </div>
   <div id="view"></div>
   <details class="panel" id="hist"><summary style="font-size:14px;font-weight:600;color:var(--ink)">이 규칙의 과거 성과 (연도별)</summary><div id="years"></div></details>
 </main>
-<footer>자료: 주가·실적 발표·EPS Yahoo Finance, 매출 SEC 공시, 뉴스 Google News(번역). 매일 미국장 마감 후 신호 갱신, 현재가는 30분마다(약 15분 지연). 과거 성과는 앞으로의 수익을 보장하지 않으며 투자 권유가 아닙니다.</footer>
-<script src="app.js?v=5"></script>
+<footer>자료: 주가·실적 발표·EPS Yahoo Finance, 매출 SEC 공시, 뉴스 Google News(번역). 매일 미국장 마감 후와 개장 1시간 전(8:30 ET 무렵) 신호 갱신, 현재가는 30분마다(약 15분 지연). 과거 성과는 앞으로의 수익을 보장하지 않으며 투자 권유가 아닙니다.<br>🧪 실험용: <a href="surge.html" style="color:var(--mute)">장기선 바닥 검색기(미국 전체)</a> — 검증 기간 결과를 보고 고른 규칙이라 믿기 어렵습니다.</footer>
+<script src="app.js?v=6"></script>
 </body>
 </html>
