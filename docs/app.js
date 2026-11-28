@@ -99,7 +99,7 @@ function renderReb(v) {
     return `<div class="card"><div class="top"><div><span class="tk"><a href="https://finance.yahoo.com/quote/${h.s.replace('.', '-')}" target="_blank">${h.s}</a></span><span class="nm"> ${esc(h.n)}</span></div><div class="big ${cls(h.ret5 ?? r)}">${fmt(h.ret5 ?? r)}</div></div>
     <div class="px">${esc(h.sec)} · 신호일 ${h.d.slice(5).replace('-', '/')}${h.prov ? ' <b style="color:var(--warn)">(장중 예비 신호 — 종가에 확정)</b>' : ''}</div>
     <div class="badges"><span class="b ok">20일 ${fmt(h.r20)}</span><span class="b ok">5일 ${fmt(h.r5)}</span><span class="b ok">3일 연속 하락</span><span class="b ok">하루 변동 ${h.atr}%</span><span class="b">60일선 대비 ${fmt(h.ma60)}</span></div>
-    <div class="plan">매수 기준 <b>$${h.entry.toFixed(2)}</b> (신호일 종가) · 현재 <b>$${px.toFixed(2)}</b>${q ? ` <small>(${esc(q[2])} ${esc(q[1])})</small>` : ''}<br>매도 <b>${h.exit.slice(5).replace('-', '/')} 종가</b> (5거래일 보유)${h.ret5 != null ? ` · <b>5일 결과 ${fmt(h.ret5)}</b>` : ''}</div>
+    <div class="plan">매수 기준 <b>$${h.entry.toFixed(2)}</b> (신호일 종가) · 현재 <b>$${px.toFixed(2)}</b>${q ? ` <small>(${esc(q[2])} ${esc(q[1])})</small>` : ''}<br>매도 <b>${h.exit.slice(5).replace('-', '/')} 종가</b> (5거래일 보유 · 휴장일이 끼면 그만큼 뒤로)${h.ret5 != null ? ` · <b>5일 결과 ${fmt(h.ret5)}</b>` : ''}</div>
     <details><summary>폭락 이유 확인하기</summary><a href="https://news.google.com/search?q=${encodeURIComponent(h.n + ' stock')}&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">구글 뉴스에서 최근 기사 보기 →</a><div class="note" style="margin-top:4px">파산·회계 부정·소송 같은 회사 자체 문제라면 반등하지 않을 수 있으니 꼭 확인하세요.</div></details></div>` };
   const dr = done.map(h => h.ret5);
   v.innerHTML = `<div class="panel"><div style="font-weight:700">급락 반등 규칙 (1주 단기, 1주 +10% 상승 종목의 공통점 조합)</div>
