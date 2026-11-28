@@ -196,14 +196,23 @@ def main():
             "hold20": round(float(exits["20거래일 보유"].mean()), 2), "ref": round(float(ref.mean()), 2)}
     print("base", base, flush=True)
 
+    yi = (years - 2016).astype(int)
+    NY = int(yi.max()) + 1
+
+    def yearly(m, r):
+        cnt = np.bincount(yi[m], minlength=NY)
+        sm = np.bincount(yi[m], weights=r[m], minlength=NY)
+        return cnt, np.where(cnt > 0, sm / np.maximum(cnt, 1), np.nan)
+
     def evalmask(m):
+        """학습 점수 = 2016~2021 각 해 평균 수익의 평균 (한 해(2020 등)가 결과를 좌우하지 않게)"""
         n = int(m.sum())
         if n < min_n:
             return None
-        mt = m & train
-        if mt.sum() < 300 or (m & ~train).sum() < 150:
+        cnt, ym = yearly(m, ref)
+        if (cnt[:6] >= 10).sum() < 5 or cnt[6:].sum() < 150:
             return None
-        return n, float(ref[mt].mean())
+        return n, float(np.nanmean(ym[:6]))
 
     scored = {}
     for i, a in enumerate(names):
@@ -229,7 +238,7 @@ def main():
                 scored[key] = r
     print("triples", len(scored), flush=True)
 
-    cand = sorted(scored, key=lambda k: -scored[k][1])[:150]
+    cand = sorted(scored, key=lambda k: -scored[k][1])[:200]
     results = []
     for key in cand:
         m = np.ones(len(e), bool)
@@ -240,16 +249,23 @@ def main():
             continue
         mt, ms = m & train, m & ~train
         for en, r in exits.items():
+            cnt, ym = yearly(m, r)
+            tr_years = ym[:6]
             results.append({"conds": [names[j] for j in key], "exit": en, "n": int(m.sum()),
                             "per_week": round(m.sum() / nweeks, 2), "weeks": wk,
                             "hit20": round(float((mx20[m] >= 0.2).mean()) * 100, 1),
+                            "tr_score": round(float(np.nanmean(tr_years)), 2),
+                            "tr_minyear": round(float(np.nanmin(tr_years)), 2),
                             "tr_mean": round(float(r[mt].mean()), 2), "tr_win": round(float((r[mt] > 0).mean()) * 100),
                             "te_mean": round(float(r[ms].mean()), 2), "te_win": round(float((r[ms] > 0).mean()) * 100),
+                            "te_score": round(float(np.nanmean(ym[6:])), 2),
                             "te_med": round(float(np.median(r[ms])), 2), "te_p10": round(float(np.percentile(r[ms], 10)), 1),
                             "te_p90": round(float(np.percentile(r[ms], 90)), 1),
                             "te_pf": round(float(r[ms][r[ms] > 0].sum() / max(1e-9, -r[ms][r[ms] < 0].sum())), 2),
-                            "te_n": int(ms.sum())})
-    df = pd.DataFrame(results).sort_values("tr_mean", ascending=False)
+                            "te_n": int(ms.sum()),
+                            "years": {str(2016 + i): [int(cnt[i]), None if np.isnan(ym[i]) else round(float(ym[i]), 2)]
+                                      for i in range(NY)}})
+    df = pd.DataFrame(results).sort_values("tr_score", ascending=False)
     best = df.iloc[0]
     m = np.ones(len(e), bool)
     for c in best["conds"]:
