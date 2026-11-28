@@ -76,7 +76,7 @@ def main():
     print("earnings events", sum(len(v) for v in earn.values()))
 
     # SEC 분기 매출 (발표된 분기의 1년 전 대비 성장률)
-    rev = {}
+    rev, revk = {}, {}
     for s in syms:
         cik = meta[s].get("cik")
         if not cik:
@@ -84,6 +84,7 @@ def main():
         try:
             facts = json.loads(C.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"))
             rev[s] = C.quarterly_series(facts, C.REV_TAGS)
+            revk[s] = C.quarterly_known(facts, C.REV_TAGS)
         except Exception as e:
             print("sec fail", s, e)
         time.sleep(0.12)
@@ -111,10 +112,11 @@ def main():
             vol20 = v.iloc[i0 - 20:i0].mean()
             ma50 = c.iloc[i0 - 50:i0].mean()
             # 매출 성장: 발표일 전 100일 안에 끝난 분기 vs 1년 전 분기
-            ry = None
+            ry, rqk = None, None
             qe = [k for k in rq_keys if k <= d and (dt - pd.Timestamp(k)).days <= 100]
             if qe:
                 cur = qe[-1]
+                rqk = revk.get(s, {}).get(cur)  # 그 분기 매출이 SEC에 처음 공시된 날
                 prev = [k for k in rq_keys if 330 < (pd.Timestamp(cur) - pd.Timestamp(k)).days < 400]
                 if prev and rq[prev[-1]] and rq[prev[-1]] > 0:
                     ry = round((rq[cur] / rq[prev[-1]] - 1) * 100, 1)
@@ -143,6 +145,34 @@ def main():
                     ev[f"mx{hz}"] = round(float(h.iloc[i0 + 1:j + 1].max() / c0 - 1) * 100, 2)
                     if hz in (20, 40):  # 최고가까지 걸린 거래일 (고점 시기 추정용)
                         ev[f"pk{hz}"] = int(np.nanargmax(h.iloc[i0 + 1:j + 1].to_numpy(dtype=float))) + 1
+            # ---- 현실 보정 (k 접두어): 매출을 실제로 알 수 있는 날 진입, 손절은 깬 다음 날 시가 ----
+            # 진입일 = 반응일과 '매출 공시일 다음 거래일' 중 늦은 날의 종가 (가격 자료의 날짜 = NYSE 거래일)
+            if rqk:
+                ik = max(i0, int(dates.searchsorted(pd.Timestamp(rqk) + pd.Timedelta(days=1))))
+                ev["rk"] = rqk
+                if ik < len(dates) and not np.isnan(c.iloc[ik]):
+                    ce = c.iloc[ik]
+                    ev["lag"] = ik - i0
+                    ev["kgap"] = round(float(ce / c0 - 1) * 100, 2)
+                    for hz in (20, 40):
+                        j = ik + hz
+                        if j >= len(dates) or np.isnan(c.iloc[j]):
+                            continue
+                        ev[f"kf{hz}"] = round(float(c.iloc[j] / ce - 1) * 100, 2)
+                        ev[f"km{hz}"] = round(float(spx.iloc[j] / spx.iloc[ik] - 1) * 100, 2)
+                        ev[f"kdd{hz}"] = round(float(lo.iloc[ik + 1:j + 1].min() / ce - 1) * 100, 2)
+                        ev[f"kmx{hz}"] = round(float(h.iloc[ik + 1:j + 1].max() / ce - 1) * 100, 2)
+                        ev[f"kpk{hz}"] = int(np.nanargmax(h.iloc[ik + 1:j + 1].to_numpy(dtype=float))) + 1
+                        for st in (15, 20):
+                            line, out = ce * (1 - st / 100), ev[f"kf{hz}"]
+                            for k in range(1, hz):  # 보유 중 저가가 손절선을 깨면 다음 날 시가에 매도
+                                if lo.iloc[ik + k] <= line:
+                                    px = o.iloc[ik + k + 1]
+                                    if np.isnan(px):
+                                        px = c.iloc[ik + k + 1]
+                                    out = round(float(px / ce - 1) * 100, 2)
+                                    break
+                            ev[f"ksx{st}_{hz}"] = out
             rows.append(ev)
     with gzip.open(OUT, "wt", encoding="utf-8") as f:
         json.dump(rows, f, separators=(",", ":"))

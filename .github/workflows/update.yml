@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: "3.12"
       - if: steps.m.outputs.mode != 'skip'
-        run: pip install yfinance pandas lxml
+        run: pip install yfinance pandas lxml pandas_market_calendars
       - name: collect
         if: steps.m.outputs.mode != 'skip'
         run: python scripts/collect.py ${{ steps.m.outputs.mode }}

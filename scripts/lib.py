@@ -538,6 +538,50 @@ def quarterly_series(facts, tags, unit="USD", ns="us-gaap", pure_only=False):
     return clean
 
 
+def quarterly_known(facts, tags, unit="USD", ns="us-gaap"):
+    """{분기말일: 그 분기 매출을 SEC 공시로 처음 알 수 있게 된 날(filed)} — 백테스트·실제 신호 공통 기준.
+    10-Q/10-K에 그 분기가 처음 실린 날(4분기는 연간 10-K)"""
+    sec = facts.get("facts", {}).get(ns, {})
+    known = {}
+    for tag in tags:
+        for e in sec.get(tag, {}).get("units", {}).get(unit, []):
+            if "start" not in e or e.get("form") not in ("10-Q", "10-K", "10-Q/A", "10-K/A") or not e.get("filed"):
+                continue
+            if not 80 <= _days(e["start"], e["end"]) <= 380:
+                continue
+            if e["end"] not in known or e["filed"] < known[e["end"]]:
+                known[e["end"]] = e["filed"]
+    return known
+
+
+def nyse_days(start, end):
+    """NYSE 거래일 목록(휴장일 반영). pandas_market_calendars 없으면 평일로 대신"""
+    import pandas as pd
+    try:
+        import pandas_market_calendars as mcal
+        return mcal.get_calendar("NYSE").valid_days(start, end).tz_localize(None).normalize()
+    except Exception:
+        return pd.bdate_range(start, end)
+
+
+def nyse_holidays(start, end):
+    try:
+        import pandas_market_calendars as mcal
+        return [str(x)[:10] for x in mcal.get_calendar("NYSE").holidays().holidays if start <= str(x)[:10] <= end]
+    except Exception:
+        return []
+
+
+def add_trading_days(d, n):
+    """d(거래일)에서 n거래일 뒤 날짜 (NYSE 휴장일 반영)"""
+    import pandas as pd
+    days = nyse_days(pd.Timestamp(d), pd.Timestamp(d) + pd.Timedelta(days=n * 2 + 15))
+    i = int(days.searchsorted(pd.Timestamp(d)))
+    if i < len(days) and days[i] == pd.Timestamp(d):
+        return days[min(len(days) - 1, i + n)].strftime("%Y-%m-%d")
+    return days[min(len(days) - 1, i + n - 1)].strftime("%Y-%m-%d")
+
+
 def instant_series(facts, tag, unit="USD", ns="us-gaap"):
     units = facts.get("facts", {}).get(ns, {}).get(tag, {}).get("units", {}).get(unit, [])
     out = {}

@@ -28,7 +28,9 @@ ALIAS = {"BNY": ["BK"], "FISV": ["FI"], "CPAY": ["FLT"], "DOC": ["PEAK", "HCP"],
 OLD = {"excl": {"ma50": -10, "pre20": -10, "hi52": -20}, "hold": 20, "stop": 15}
 # 새 규칙: 학습 기간(생존편향 보정)에서 고름 — 제외 조건 없음이 가장 좋았고(초과수익 +1.31%p vs 3가지 제외 +0.98%p),
 # 보유 20일이 10·40일보다 좋았음. 손절은 '없음'(+1.31)과 -20%(+1.13)의 차이가 작아 위험 관리용 비상 손절 -20%.
-NEW = {"excl": {}, "hold": 20, "stop": 20}
+NEW = {"excl": {}, "hold": 20, "stop": 20}  # 자료에 현실 보정 값이 없을 때의 기본 새 규칙
+# 학습 기간에서 고를 후보 (적게): 제외 조건 없음/3가지 × 손절 없음/-15%/-20%, 보유 20일
+CANDS = [{"excl": e, "hold": 20, "stop": st} for e in ({}, OLD["excl"]) for st in (0, 15, 20)]
 BASE = {"r0": 3, "sur": 0, "vr": 2, "clv": 0.5, "rev": 10}
 
 
@@ -72,8 +74,17 @@ def mask(d, rule):
     return m
 
 
+REAL = False  # True = 현실 보정 값(k 접두어) 사용
+
+
+def col(name):
+    return ("k" + name) if REAL else name
+
+
 def trade_ret(x, rule):
     h, st = rule["hold"], rule["stop"]
+    if REAL:  # 손절선을 깬 다음 날 시가에 매도 (갭 반영)
+        return x[f"ksx{st}_{h}"].to_numpy(dtype=float) if st else x[f"kf{h}"].to_numpy(dtype=float)
     r = x[f"f{h}"].to_numpy(dtype=float)
     if st:
         r = np.where(x[f"dd{h}"].to_numpy(dtype=float) <= -st, -st, r)
@@ -82,31 +93,33 @@ def trade_ret(x, rule):
 
 def summ(x, rule):
     h = rule["hold"]
-    x = x.dropna(subset=[f"f{h}"])
+    x = x.dropna(subset=[col(f"f{h}")] + ([f"ksx{rule['stop']}_{h}"] if REAL and rule["stop"] else []))
     if not len(x):
         return {"n": 0}
     r = trade_ret(x, rule)
-    ex = r - x[f"m{h}"].to_numpy(dtype=float)
+    ex = r - x[col(f"m{h}")].to_numpy(dtype=float)
+    dd = x[col(f"dd{h}")]
     return {"n": int(len(x)), "avg": round(float(r.mean()), 2), "med": round(float(np.median(r)), 2),
             "win": round(float((r > 0).mean()) * 100), "ex": round(float(ex.mean()), 2),
-            "stop": round(float((x[f"dd{h}"] <= -rule["stop"]).mean()) * 100, 1) if rule["stop"] else 0.0,
-            "dd_med": round(float(x[f"dd{h}"].median()), 1), "dd_worst": round(float(x[f"dd{h}"].min()), 1),
+            "stop": round(float((dd <= -rule["stop"]).mean()) * 100, 1) if rule["stop"] else 0.0,
+            "dd_med": round(float(dd.median()), 1), "dd_worst": round(float(dd.min()), 1),
             "worst": round(float(r.min()), 1), "best": round(float(r.max()), 1),
-            "big": round(float((x[f"mx{h}"] >= 15).mean()) * 100)}
+            "big": round(float((x[col(f"mx{h}")] >= 15).mean()) * 100)}
 
 
 def peak_days(x):
     """진입 뒤 20거래일 안 최고가까지 걸린 거래일.
     swing_events에 pk20(정확한 날)이 있으면 그것을, 없으면 mx5·mx10·mx20으로 구간(1~5, 6~10, 11~20일)만 추정"""
-    x = x.dropna(subset=["mx20"])
+    mx, pk = col("mx20"), col("pk20")
+    x = x.dropna(subset=[mx])
     if not len(x):
         return None
-    if "pk20" in x and x.pk20.notna().mean() > 0.9:
-        p = x.pk20.dropna()
+    if pk in x and x[pk].notna().mean() > 0.9:
+        p = x[pk].dropna()
         q = [int(np.percentile(p, k)) for k in (25, 50, 75)]
         return {"n": int(len(p)), "exact": True, "q25": [q[0], q[0]], "q50": [q[1], q[1]], "q75": [q[2], q[2]],
-                "nohigh": round(float((x.mx20 <= 0).mean()) * 100)}
-    b = np.where(x.mx5 >= x.mx20, 5, np.where(x.mx10 >= x.mx20, 10, 20))
+                "nohigh": round(float((x[mx] <= 0).mean()) * 100)}
+    b = np.where(x.mx5 >= x.mx20, 5, np.where(x.mx10 >= x.mx20, 10, 20))  # (보정 전 자료만 해당)
     lo = {5: 1, 10: 6, 20: 11}
     srt = np.sort(b)
     qs = {}
@@ -114,26 +127,49 @@ def peak_days(x):
         v = int(srt[min(len(srt) - 1, int(len(srt) * k / 100))])
         qs[f"q{k}"] = [lo[v], v]
     share = {f"{lo[v]}~{v}": round(float((b == v).mean()) * 100) for v in (5, 10, 20)}
-    return {"n": int(len(x)), "exact": False, **qs, "share": share, "nohigh": round(float((x.mx20 <= 0).mean()) * 100)}
+    return {"n": int(len(x)), "exact": False, **qs, "share": share, "nohigh": round(float((x[mx] <= 0).mean()) * 100)}
+
+
+def compare(d, new):
+    pit = d[d.pit]
+    out = {}
+    for name, rule in (("old", OLD), ("new", new)):
+        x = pit[mask(pit, rule)]
+        out[name] = {"train": summ(x[x.train], rule), "test": summ(x[~x.train], rule), "all": summ(x, rule),
+                     "years": {y: summ(g, rule) for y, g in x.groupby("yr")},
+                     "nopit_test": summ(d[mask(d, rule) & ~d.train], rule)}
+    return out
 
 
 def run():
+    global REAL
     d, gone = events()
+    REAL = "kf20" in d and d.kf20.notna().mean() > 0.5
     pit = d[d.pit]
     out = {"split": SPLIT, "range": [d.d.min(), d.d.max()], "events": int(len(d)), "events_pit": int(len(pit)),
-           "dropped_not_member": int((~d.pit).sum()), "gone_tickers": gone, "old": OLD, "new": NEW, "cmp": {}}
-    for name, rule in (("old", OLD), ("new", NEW)):
-        m = mask(pit, rule)
-        x = pit[m]
-        out["cmp"][name] = {"train": summ(x[x.train], rule), "test": summ(x[~x.train], rule), "all": summ(x, rule),
-                            "years": {y: summ(g, rule) for y, g in x.groupby("yr")},
-                            "nopit_test": summ(d[mask(d, rule) & ~d.train], rule)}
+           "dropped_not_member": int((~d.pit).sum()), "gone_tickers": gone, "realistic": bool(REAL), "old": OLD}
+    # 1) 보정 전 방식(반응일 종가 진입, 손절가 체결) — 비교용
+    REAL = False
+    out["cmp_naive"] = compare(d, NEW)
+    REAL = out["realistic"]
+    # 2) 새 규칙은 학습 기간 성과(S&P 대비)만 보고 후보 중에서 고름
+    new = NEW
+    if REAL:
+        tr = pit[pit.train]
+        out["cands"] = [{"rule": c, "train": summ(tr[mask(tr, c)], c)} for c in CANDS]
+        new = max(out["cands"], key=lambda z: z["train"].get("ex", -99))["rule"]
+        lag = pit[mask(pit, new)].lag.dropna()
+        out["lag"] = {"n": int(len(lag)), "same_day": round(float((lag == 0).mean()) * 100),
+                      "med": float(lag.median()), "p75": float(lag.quantile(.75))}
+    out["new"] = new
+    out["cmp"] = compare(d, new)
     base_rule = {"excl": {}, "hold": 20, "stop": 0}
     out["base"] = {"train": summ(pit[pit.train], base_rule), "test": summ(pit[~pit.train], base_rule)}
     # 새 규칙이 검증 기간에서 전 규칙보다 나쁘면 전 규칙 유지
     o, n = out["cmp"]["old"]["test"], out["cmp"]["new"]["test"]
     out["adopted"] = "new" if (n["ex"] >= o["ex"] and n["avg"] >= o["avg"]) else "old"
-    rule = NEW if out["adopted"] == "new" else OLD
+    rule = new if out["adopted"] == "new" else OLD
+    out["used"] = rule
     x = pit[mask(pit, rule)]
     out["strength"] = {}
     for k in range(4):

@@ -73,23 +73,25 @@ def earnings(sym):
 
 
 def revenue_growth(cik, report_date):
+    """(매출 성장률, 분기말일, 그 분기 매출이 SEC에 처음 공시된 날) — 백테스트와 같은 기준"""
     import pandas as pd
     try:
         facts = json.loads(L.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"))
     except Exception as e:
         print("sec fail", cik, e)
-        return None, None
+        return None, None, None
     rq = L.quarterly_series(facts, L.REV_TAGS)
+    kn = L.quarterly_known(facts, L.REV_TAGS)
     keys = sorted(rq)
     dt = pd.Timestamp(report_date)
     qe = [k for k in keys if k <= report_date and (dt - pd.Timestamp(k)).days <= 100]
     if not qe:
-        return None, None
+        return None, None, None
     cur = qe[-1]
     prev = [k for k in keys if 330 < (pd.Timestamp(cur) - pd.Timestamp(k)).days < 400]
     if not prev or not rq[prev[-1]] or rq[prev[-1]] <= 0:
-        return None, cur
-    return round((rq[cur] / rq[prev[-1]] - 1) * 100, 1), cur
+        return None, cur, kn.get(cur)
+    return round((rq[cur] / rq[prev[-1]] - 1) * 100, 1), cur, kn.get(cur)
 
 
 def company_news(name, sym, since):
@@ -143,7 +145,7 @@ def rebound_scan(final):
                  "r5": round(float(C[y].iloc[i] / C[y].iloc[i - 5] - 1) * 100, 1),
                  "atr": round(float(atrp[y].iloc[i]) * 100, 1),
                  "ma60": round(float(C[y].iloc[i] / C[y].iloc[i - 60:i + 1].mean() - 1) * 100, 1),
-                 "exit": (dates[i] + pd.tseries.offsets.BDay(REB["hold"])).strftime("%Y-%m-%d"),
+                 "exit": L.add_trading_days(day, REB["hold"]),
                  "prov": bool(last and is_open and not final)}
             j = i + REB["hold"]
             if j < len(dates) and C[y].iloc[j] == C[y].iloc[j] and C[y].iloc[i] == C[y].iloc[i]:
@@ -164,8 +166,9 @@ def stats():
     global EXCL, HOLD, STOP
     import backtest
     out = backtest.run()
-    r = backtest.OLD if out.get("adopted") == "old" else backtest.NEW
+    r = out["used"]  # 검증 결과로 채택된 규칙(새 규칙은 학습 기간에서 고름, 검증에서 나쁘면 전 규칙)
     EXCL, HOLD, STOP = dict(r["excl"]), r["hold"], r["stop"]
+    out["holidays"] = L.nyse_holidays(date.today().isoformat(), (date.today() + timedelta(days=400)).isoformat())
     out.update({"rule": RULE, "excl": EXCL, "hold": HOLD, "stop": STOP})
     L.save("stats.json", out)
 
@@ -244,26 +247,47 @@ def main():
                   "entry": round(float(c0), 2), "low0": round(float(lo.iloc[i0]), 2)}
             # 매출 성장은 반응이 큰 이벤트만 SEC에서 확인 (요청 수 줄이기)
             prev = old.get((s, ev["d0"]))
-            if prev and prev.get("rev") is not None:
-                ev["rev"], ev["q"] = prev["rev"], prev.get("q")
+            if prev and prev.get("rev") is not None and prev.get("rk"):
+                ev["rev"], ev["q"], ev["rk"] = prev["rev"], prev.get("q"), prev["rk"]
             elif ev["r0"] >= RULE["r0"] and (ev["vr"] or 0) >= RULE["vr"] and meta[s].get("cik"):
-                ev["rev"], ev["q"] = revenue_growth(meta[s]["cik"], e["d"])
+                ev["rev"], ev["q"], ev["rk"] = revenue_growth(meta[s]["cik"], e["d"])
                 time.sleep(0.12)
             else:
-                ev["rev"], ev["q"] = None, None
+                ev["rev"], ev["q"], ev["rk"] = None, None, None
+            # 매출이 아직 SEC에 안 나왔으면(실적 발표 직후 흔함) 다른 조건을 맞춘 종목만 '공시 대기'로 표시
+            if ev["rev"] is None and not ev["rk"]:
+                tmp = dict(ev, rev=RULE["rev"])
+                if passes(tmp):
+                    ev.update({"wait": True, "st": strength(dict(ev, rev=0)), "held": len(dates) - 1 - i0,
+                               "px": round(float(c.dropna().iloc[-1]), 2), "news": prev.get("news") if prev else None,
+                               "n": meta[s]["n"], "sec": meta[s]["s"], "i": meta[s]["i"]})
+                    if ev["held"] <= 30:
+                        sig.append(ev)
+                continue
             if not passes(ev):
                 continue
+            # 진입 = 반응일과 '매출 공시일 다음 거래일' 중 늦은 날 종가 (백테스트와 같은 기준)
+            ik = max(i0, int(dates.searchsorted(pd.Timestamp(ev["rk"]) + pd.Timedelta(days=1))))
             ev["st"] = strength(ev)
-            held = len(dates) - 1 - i0
+            if ik >= len(dates):  # 오늘 공시 → 다음 거래일 종가에 진입
+                ev.update({"wait": True, "held": 0, "px": round(float(c.dropna().iloc[-1]), 2),
+                           "news": prev.get("news") if prev else None,
+                           "n": meta[s]["n"], "sec": meta[s]["s"], "i": meta[s]["i"]})
+                sig.append(ev)
+                continue
+            ev["lag"] = ik - i0
+            ev["din"] = dates[ik].strftime("%Y-%m-%d")
+            ce = c.iloc[ik]
+            ev["entry"] = round(float(ce), 2)
+            held = len(dates) - 1 - ik
             ev["held"] = held
             ev["px"] = round(float(c.dropna().iloc[-1]), 2)
-            ev["ret"] = round(float(ev["px"] / c0 - 1) * 100, 2)
-            ev["spx"] = round(float(spx.iloc[-1] / spx.iloc[i0] - 1) * 100, 2)
-            ev["exit20"] = (dates[i0] + pd.tseries.offsets.BDay(HOLD)).strftime("%Y-%m-%d")
-            ev["exit40"] = (dates[i0] + pd.tseries.offsets.BDay(40)).strftime("%Y-%m-%d")
+            ev["ret"] = round(float(ev["px"] / ce - 1) * 100, 2)
+            ev["spx"] = round(float(spx.iloc[-1] / spx.iloc[ik] - 1) * 100, 2)
+            ev["exit20"] = L.add_trading_days(ev["din"], HOLD)  # NYSE 휴장일 반영
+            ev["exit40"] = L.add_trading_days(ev["din"], 40)
             if held >= HOLD:
-                j = i0 + HOLD
-                ev["ret20"] = round(float(c.iloc[j] / c0 - 1) * 100, 2)
+                ev["ret20"] = round(float(c.iloc[ik + HOLD] / ce - 1) * 100, 2)
             ev["n"], ev["sec"], ev["i"] = meta[s]["n"], meta[s]["s"], meta[s]["i"]
             ev["news"] = prev.get("news") if prev and prev.get("news") else None
             sig.append(ev)
@@ -277,7 +301,7 @@ def main():
             for n, k in zip(todo, L.translate_many([n["t"] for n in todo])):
                 n["k"] = k
             time.sleep(1)
-    sig.sort(key=lambda x: (x["held"], -x["st"], -x["r0"]))
+    sig.sort(key=lambda x: (x["held"], -x.get("st", 0), -x["r0"]))
     upcoming.sort(key=lambda x: x["d"])
     L.save("signals.json", {"sig": sig, "asof": dates[-1].strftime("%Y-%m-%d")})
     L.save("upcoming.json", upcoming)

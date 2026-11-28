@@ -2,6 +2,9 @@ name: research
 on:
   schedule:
     - cron: "23 3 2 * *"   # 매달 2일: 과거 성과 다시 계산
+  push:  # 연구 계산 방식이 바뀌면 한 번 다시 계산
+    branches: [main]
+    paths: [research/swing_events.py, scripts/backtest.py]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install yfinance pandas lxml
+      - run: pip install yfinance pandas lxml pandas_market_calendars
       - name: S&P 500 편입·편출 기록 새로 받기 (실패하면 저장된 것 사용)
         run: |
           curl -fsSL -o /tmp/m.csv "https://raw.githubusercontent.com/fja05680/sp500/master/sp500_ticker_start_end.csv" \
