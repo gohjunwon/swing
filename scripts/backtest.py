@@ -33,6 +33,42 @@ NEW = {"excl": {}, "hold": 20, "stop": 20}  # 자료에 현실 보정 값이 없
 CANDS = [{"excl": e, "hold": 20, "stop": st} for e in ({}, OLD["excl"]) for st in (0, 15, 20)]
 BASE = {"r0": 3, "sur": 0, "vr": 2, "clv": 0.5, "rev": 10}
 
+# 급등 점수 — 처음 것(ORIG_SCORE)은 전체 기간(검증 포함)을 보고 만든 것이라 검증 성과가 부풀려졌을 수 있음.
+# 그래서 학습 기간(2016~2022) 신호만으로 다시 정함(derive_score): 후보 특징(실제 신호에서도 계산되는 값)마다
+# 학습 신호의 67·80·90% 분위수를 문턱 후보로 두고, 'S&P 대비 초과수익'을 학습 평균보다 가장 많이 올리는 문턱을 고름
+# (문턱 이상 신호 40건 이상). 올리는 폭이 +0.3%p 이상인 특징만 남기고(최대 6개) 각 1점. 검증 기간은 보지 않음.
+ORIG_SCORE = [{"f": "vol60", "t": 35}, {"f": "r0", "t": 10}, {"f": "rev", "t": 30},
+              {"f": "sur", "t": 20}, {"f": "vr", "t": 5}, {"f": "mo6", "t": 50}]
+SCORE_FEATS = ["vol60", "r0", "rev", "sur", "vr", "mo6", "gap", "clv", "hi52", "ma50", "pre20"]
+PICK_K = 3  # 사이트에 기본으로 보여 줄 점수 (주인 결정: 3점 이상만)
+
+
+def score_of(d, feats):
+    return sum((d[z["f"]] >= z["t"]).astype(int) for z in feats)
+
+
+def derive_score(tr, rule):
+    """학습 기간 신호(tr)만으로 급등 점수의 특징·문턱을 고름"""
+    tr = tr.dropna(subset=[col(f"f{rule['hold']}")])
+    ex = pd.Series(trade_ret(tr, rule) - tr[col(f"m{rule['hold']}")].to_numpy(dtype=float), index=tr.index)
+    base = float(ex.mean())
+    out = []
+    for f in SCORE_FEATS:
+        v = tr[f].dropna()
+        best = None
+        for q in (67, 80, 90):
+            t = round(float(np.percentile(v, q)), 1)
+            m = tr[f] >= t
+            if m.sum() < 40:
+                continue
+            lift = float(ex[m].mean()) - base
+            if best is None or lift > best["lift"]:
+                best = {"f": f, "t": t, "q": q, "n": int(m.sum()), "lift": round(lift, 2)}
+        if best and best["lift"] >= 0.3:
+            out.append(best)
+    out.sort(key=lambda z: -z["lift"])
+    return out[:6]
+
 
 def load_members():
     iv = {}
@@ -171,11 +207,23 @@ def run():
     rule = new if out["adopted"] == "new" else OLD
     out["used"] = rule
     x = pit[mask(pit, rule)]
-    out["strength"] = {}
-    for k in range(4):
-        g = x[x.st >= k]
-        out["strength"][str(k)] = {"train": summ(g[g.train], rule), "test": summ(g[~g.train], rule)}
-    out["peak"] = {"all": peak_days(x)}
+    # 급등 점수: 학습 기간 신호만으로 다시 정하고, 처음 점수(전체 기간을 보고 만든 것)와 나란히 비교
+    feats = derive_score(x[x.train], rule)
+    x = x.assign(st0=x.st, st=score_of(x, feats))
+    out["score"] = {"feat": feats, "k": PICK_K, "orig": ORIG_SCORE, "max": len(feats)}
+    out["strength"], out["strength_orig"] = {}, {}
+    for k in range(5):
+        for key, c in (("strength", "st"), ("strength_orig", "st0")):
+            g = x[x[c] >= k]
+            out[key][str(k)] = {"train": summ(g[g.train], rule), "test": summ(g[~g.train], rule)}
+    pk = x[x.st >= PICK_K]
+    po = x[x.st0 >= PICK_K]
+    out["pick"] = {"k": PICK_K, "train": summ(pk[pk.train], rule), "test": summ(pk[~pk.train], rule),
+                   "years": {y: summ(g, rule) for y, g in pk.groupby("yr")},
+                   "orig_train": summ(po[po.train], rule), "orig_test": summ(po[~po.train], rule)}
+    # 학습 기간 점수가 검증에서도 S&P를 이겼는지 (못 이겨도 정직한 쪽인 학습 기간 점수를 쓰고 사이트에 그대로 표시)
+    out["pick"]["beats"] = bool(out["pick"]["test"].get("ex", -99) > 0)
+    out["peak"] = {"all": peak_days(x), "pick": peak_days(pk)}
     for k in range(4):
         g = x[x.st.clip(upper=3) == k]
         out["peak"][str(k)] = peak_days(g) if len(g) >= 30 else None

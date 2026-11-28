@@ -3,7 +3,8 @@
 검증된 규칙 (2016~2026 실적 발표 2만여 건 백테스트):
   실적 발표 반응일에 +3% 이상 상승 마감, EPS 예상치 상회, 거래량 평소 2배 이상,
   당일 고가 쪽(하루 범위의 위쪽 절반)에서 마감, 발표 분기 매출 1년 전보다 +10% 이상
-  → 반응일 종가에 사서 20거래일(약 4주) 보유, 비상 손절 -20%
+  → 반응일(매출 공시가 더 늦으면 공시 다음 거래일) 종가에 사서 20거래일(약 4주) 보유, 비상 손절
+  사이트는 급등 점수(학습 기간만으로 정한 특징 개수) 3점 이상만 기본으로 보여 줌
 
 만드는 파일 (docs/data/):
   signals.json  최근 60거래일 안의 신호와 진행 상황
@@ -40,11 +41,23 @@ def passes(ev):
             and all(ev[k] > v for k, v in EXCL.items()))
 
 
+# 급등 점수 특징·문턱 — stats()가 학습 기간(2016~2022) 신호만으로 다시 정한 값(scripts/backtest.py derive_score)으로 바꿈.
+# stats.json이 없을 때만 아래 기본값(처음 점수: 전체 기간을 보고 만든 것) 사용
+SCORE = [{"f": "vol60", "t": 35}, {"f": "r0", "t": 10}, {"f": "rev", "t": 30},
+         {"f": "sur", "t": 20}, {"f": "vr", "t": 5}, {"f": "mo6", "t": 50}]
+PICK_K = 3  # 사이트 기본 목록은 급등 점수 3점 이상만
+
+
 def strength(ev):
-    """급등 점수 0~6 (4주 안에 +15% 넘게 오른 종목들의 공통점):
-    변동성 큼(60일 연 35%↑), 반응일 +10%↑, 매출 성장 30%↑, EPS 서프라이즈 20%↑, 거래량 5배↑, 6개월 +50%↑"""
-    return int((ev.get("vol60") or 0) >= 35) + int(ev["r0"] >= 10) + int((ev["rev"] or 0) >= 30) + \
-        int((ev["sur"] or 0) >= 20) + int((ev["vr"] or 0) >= 5) + int((ev.get("mo6") or 0) >= 50)
+    """급등 점수 = SCORE 특징 중 문턱 이상인 개수"""
+    return sum(int(ev.get(z["f"]) is not None and ev[z["f"]] >= z["t"]) for z in SCORE)
+
+
+def _load_score():
+    global SCORE, PICK_K
+    st = L.load("stats.json", {})
+    if st.get("score", {}).get("feat"):
+        SCORE, PICK_K = st["score"]["feat"], st["score"].get("k", PICK_K)
 
 
 def earnings(sym):
@@ -163,9 +176,10 @@ def rebound_scan(final):
 def stats():
     """규칙의 과거 성과 — 생존편향 보정·학습/검증 분리 (scripts/backtest.py).
     검증 기간에서 새 규칙이 전 규칙보다 나빠 'old'가 채택되면 실제 신호도 전 규칙(제외 3가지·손절 -15%)으로 바꿈"""
-    global EXCL, HOLD, STOP
+    global EXCL, HOLD, STOP, SCORE, PICK_K
     import backtest
     out = backtest.run()
+    SCORE, PICK_K = out["score"]["feat"], out["score"]["k"]
     r = out["used"]  # 검증 결과로 채택된 규칙(새 규칙은 학습 기간에서 고름, 검증에서 나쁘면 전 규칙)
     EXCL, HOLD, STOP = dict(r["excl"]), r["hold"], r["stop"]
     out["holidays"] = L.nyse_holidays(date.today().isoformat(), (date.today() + timedelta(days=400)).isoformat())
@@ -203,10 +217,11 @@ def main():
     dates = Cl.index
     today = date.today()
 
-    try:  # 채택된 규칙(새/전)을 먼저 정해 신호에 적용
+    try:  # 채택된 규칙(새/전)과 급등 점수를 먼저 정해 신호에 적용
         stats()
     except Exception as e:
         print("stats fail", e)
+        _load_score()
 
     with ThreadPoolExecutor(6) as ex:
         earn = dict(ex.map(earnings, syms))
