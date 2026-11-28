@@ -66,7 +66,15 @@ def main():
                 e["ret"] = round(float(last / ent - 1) * 100, 2)
             e["exit_plan"] = (dates[i] + pd.tseries.offsets.BDay(HOLD + 1)).strftime("%Y-%m-%d")
             hist[(s, day)] = e
-    hl = sorted(hist.values(), key=lambda x: (x["d"], x["s"]), reverse=True)[:400]
+    # 같은 종목이 며칠 연속 조건을 맞추면 첫 신호만 (보유 기간 20거래일 안의 반복 신호 제외)
+    kept, last = [], {}
+    for h in sorted(hist.values(), key=lambda x: (x["d"], x["s"])):
+        p = last.get(h["s"])
+        if p and len(pd.bdate_range(p, h["d"])) - 1 <= HOLD:
+            continue
+        last[h["s"]] = h["d"]
+        kept.append(h)
+    hl = sorted(kept, key=lambda x: (x["d"], x["s"]), reverse=True)[:400]
     L.save("surge.json", {"hist": hl, "asof": dates[-1].strftime("%Y-%m-%d"),
                           "t": datetime.now(timezone.utc).isoformat(timespec="minutes"), "universe": len(syms)})
     print("surge signals today", sum(1 for h in hl if h["d"] == dates[-1].strftime("%Y-%m-%d")))
